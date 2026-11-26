@@ -21,7 +21,7 @@ from expcheck.api import (
     WarehouseEvents,
 )
 from expcheck.cli import main
-from expcheck.doctor import Finding, SelectionError, Snapshot, _exposed, collect_snapshot, fmt_time, inspect_findings
+from expcheck.doctor import Finding, SelectionError, Snapshot, _exposed, collect_snapshot, eta_hours, fmt_time, inspect_findings
 from expcheck.report import inspect_exit_code, render_inspect, render_inspect_json
 from expcheck.safety import SafetyError
 from expcheck.stats import VariantStats
@@ -265,6 +265,59 @@ def test_r6_is_info_not_error():
 def test_r6_counts_an_arm_that_has_no_exposure_at_all():
     snap = replace(healthy(), results=results({"control": VariantStats(120, 30, 30)}), exposed=120)
     assert "treatment" in one(inspect_findings(snap, NOW), "R6").evidence
+
+
+# ---- the R6 pace ---------------------------------------------------------------------------------
+
+
+def test_eta_hours_is_the_time_the_average_rate_needs_for_the_rest():
+    assert eta_hours(60, NOW - timedelta(hours=6), NOW) == 6.0  # 10 an hour, 60 to go
+    assert eta_hours(30, NOW - timedelta(hours=3), NOW, target=100) == 7.0  # 10 an hour, 70 to go
+
+
+def test_eta_hours_has_no_rate_without_exposures_or_elapsed_time():
+    assert eta_hours(0, NOW - timedelta(hours=6), NOW) is None
+    assert eta_hours(60, NOW, NOW) is None
+    assert eta_hours(60, NOW + MINUTE, NOW) is None
+
+
+@pytest.mark.parametrize("exposed", [120, 121, 400])
+def test_eta_hours_is_zero_once_the_target_is_reached(exposed):
+    assert eta_hours(exposed, NOW - timedelta(hours=6), NOW) == 0.0
+
+
+def short_of_the_floor(minutes_ago: int, control=(25, 6), treatment=(35, 8)) -> Snapshot:
+    snap = replace(healthy(), results=results(arms(control, treatment)), exposed=control[0] + treatment[0])
+    return started(snap, minutes_ago)
+
+
+def test_r6_says_when_the_target_arrives_at_the_average_rate():
+    f = one(inspect_findings(short_of_the_floor(360), NOW), "R6")  # 60 identities in 6 hours: 60 more take 6 more
+    assert "At the average rate so far, 120 exposed identities (where both arms usually reach 50) arrive in about 6.0 h." in f.evidence
+    assert f.evidence.index("about 6.0 h") < f.evidence.index("data as of")  # the data stamp stays last
+
+
+@pytest.mark.parametrize(("minutes_ago", "said"), [(3, "about 3 min."), (59, "about 59 min."), (60, "about 1.0 h.")])
+def test_r6_pace_is_in_minutes_below_an_hour(minutes_ago, said):
+    assert said in one(inspect_findings(short_of_the_floor(minutes_ago), NOW), "R6").evidence  # 60 identities in `minutes_ago`, as many again to go
+
+
+def test_r6_pace_rounds_the_minutes_to_the_nearest():
+    snap = short_of_the_floor(60, control=(30, 6), treatment=(40, 8))  # 70 identities in an hour: 50 more take 42.86 minutes
+    assert "about 43 min." in one(inspect_findings(snap, NOW), "R6").evidence
+
+
+def test_r6_pace_reads_the_judging_clock_not_the_snapshot_time():
+    f = one(inspect_findings(short_of_the_floor(360), NOW + timedelta(hours=6)), "R6")  # the same 60 identities have had 12 hours: 5 an hour, 60 to go
+    assert "about 12.0 h." in f.evidence
+
+
+def test_r6_stays_without_a_pace_when_there_is_no_rate_or_the_target_is_reached():
+    no_start = replace(short_of_the_floor(60), experiment=replace(healthy().experiment, started_at=None))
+    reached = short_of_the_floor(60, control=(130, 3), treatment=(130, 4))  # 260 identities, too few conversions
+    for snap in (no_start, reached):
+        f = one(inspect_findings(snap, NOW), "R6")
+        assert f.severity == "info" and "average rate" not in f.evidence
 
 
 @pytest.mark.parametrize(

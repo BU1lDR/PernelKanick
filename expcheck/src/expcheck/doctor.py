@@ -29,6 +29,7 @@ GRACE = timedelta(minutes=10)  # how long a start or a refresh gets before silen
 SRM_P = 0.001
 SRM_MIN_TOTAL = 100  # the platform computes no SRM below this many identities, so neither do we
 SEEN_NAMES = 8
+TARGET = 120  # a fair split puts both arms at 50 identities in 8% of runs at 100 exposures, 71% at 110 and 94.5% at 120
 
 
 class SelectionError(Exception):
@@ -236,7 +237,19 @@ def _r5(s: Snapshot, now: datetime) -> list[Finding]:
     return found
 
 
-def _r6(s: Snapshot) -> list[Finding]:
+def eta_hours(exposed: int, started_at: datetime, now: datetime, target: int = TARGET) -> float | None:
+    """Hours until `target` identities are exposed at the average rate since the start; None while no rate exists."""
+    elapsed = (now - started_at).total_seconds() / 3600
+    if exposed <= 0 or elapsed <= 0:
+        return None
+    return max(0.0, (target - exposed) / (exposed / elapsed))  # ponytail: average rate, bucketed rate if the exposure chart route is stable
+
+
+def _span(hours: float) -> str:
+    return f"{round(hours * 60)} min" if hours < 1 else f"{hours:.1f} h"
+
+
+def _r6(s: Snapshot, now: datetime) -> list[Finding]:
     r = s.results
     if not s.exposed or r is None or r.as_of is None:
         return []
@@ -247,10 +260,12 @@ def _r6(s: Snapshot) -> list[Finding]:
             short.append(f"{arm} {v.n} identities, {v.sum:g} conversions")
     if not short:
         return []
+    eta = eta_hours(s.exposed, s.experiment.started_at, now) if s.experiment.started_at else None
+    pace = f" At the average rate so far, {TARGET} exposed identities (where both arms usually reach 50) arrive in about {_span(eta)}." if eta else ""
     return [
         Finding(
             "R6", "info",
-            f"below the floor of 50 identities and 5 conversions per arm: {'; '.join(short)}.{_stamp(s)}",
+            f"below the floor of 50 identities and 5 conversions per arm: {'; '.join(short)}.{pace}{_stamp(s)}",
             "Nothing is wrong. The dashboard shows no interval until every arm reaches the floor: wait for more traffic.",
         )
     ]  # fmt: skip
@@ -312,5 +327,5 @@ def inspect_findings(s: Snapshot, now: datetime) -> list[Finding]:
     counted = s.exposed is not None  # the count rules read a finished computation or nothing
     found = _r1(s) + _r5(s, now) + _r9(s)
     if counted:
-        found += _r2(s, now) + _r3(s) + _r4(s) + _r6(s) + _r7(s) + _r8(s)
+        found += _r2(s, now) + _r3(s) + _r4(s) + _r6(s, now) + _r7(s) + _r8(s)
     return sorted(found, key=lambda f: (SEVERITIES.index(f.severity), f.rule))
