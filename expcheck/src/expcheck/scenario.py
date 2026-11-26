@@ -179,13 +179,13 @@ def _http_status(exc: BaseException) -> int | None:
     return None
 
 
-def _advanced(c) -> bool:
+def advanced(c) -> bool:
     """The computation finished after the refresh was requested."""
     return c is not None and c.as_of is not None and (c.refresh_requested_at is None or c.as_of >= c.refresh_requested_at)
 
 
-def _settled(c) -> bool:
-    return c is not None and (c.last_error_at is not None or _advanced(c))
+def settled(c) -> bool:
+    return c is not None and (c.last_error_at is not None or advanced(c))
 
 
 class _Run:
@@ -313,15 +313,15 @@ class _Run:
         want_exposures = obs.exposures_refresh_status == 202
         start = self.clock()
         while True:
-            if want_results and not _settled(obs.results):
+            if want_results and not settled(obs.results):
                 obs.results = api.get_results(key, exp_id)
-            if want_exposures and not _settled(obs.exposures):
+            if want_exposures and not settled(obs.exposures):
                 obs.exposures = api.get_exposures(key, exp_id)
-            waiting = (want_results and not _settled(obs.results)) or (want_exposures and not _settled(obs.exposures))
+            waiting = (want_results and not settled(obs.results)) or (want_exposures and not settled(obs.exposures))
             if not waiting or self.clock() - start >= self.cfg.compute_timeout_s:
                 break
             self.sleep(POLL_INTERVAL_S)
-        if _advanced(obs.results) and _advanced(obs.exposures):
+        if advanced(obs.results) and advanced(obs.exposures):
             obs.compute_seconds = self.clock() - start
 
     def _cleanup(self) -> None:
