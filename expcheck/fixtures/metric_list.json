@@ -1,0 +1,35 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/v1/environments/<ENV_KEY>/experiment-metrics/",
+  "body": null
+ },
+ "status": 200,
+ "response": {
+  "count": 1,
+  "next": null,
+  "previous": null,
+  "results": [
+   {
+    "id": 1,
+    "name": "expcheck_calc_done",
+    "description": "",
+    "aggregation": "occurrence",
+    "direction": "up",
+    "definition": {
+     "event": "calc_done",
+     "version": 1
+    },
+    "experiments": [
+     {
+      "id": 1,
+      "name": "expcheck_spike_exp",
+      "status": "running"
+     }
+    ],
+    "created_at": "2026-11-26T05:58:04.913630Z",
+    "updated_at": "2026-11-26T05:58:04.913646Z"
+   }
+  ]
+ }
+}

@@ -1,0 +1,62 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/v1/environments/<ENV_KEY>/experiments/",
+  "body": null
+ },
+ "status": 200,
+ "response": {
+  "count": 1,
+  "next": null,
+  "previous": null,
+  "results": [
+   {
+    "id": 1,
+    "feature": {
+     "id": 1,
+     "name": "expcheck_flag",
+     "type": "MULTIVARIATE",
+     "initial_value": "control",
+     "multivariate_options": [
+      {
+       "id": 1,
+       "uuid": "9312a33e-1b23-49c8-9adb-a3e5bc839ae6",
+       "type": "unicode",
+       "integer_value": null,
+       "string_value": "treatment",
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "key": "treatment"
+      }
+     ]
+    },
+    "name": "expcheck_spike_exp",
+    "hypothesis": "expcheck synthetic traffic",
+    "status": "running",
+    "metrics": [
+     {
+      "id": 1,
+      "metric": 1,
+      "metric_name": "expcheck_calc_done",
+      "aggregation": "occurrence",
+      "direction": "up",
+      "expected_direction": "increase",
+      "created_at": "2026-11-26T05:58:29.492933Z"
+     }
+    ],
+    "created_at": "2026-11-26T05:58:29.489539Z",
+    "updated_at": "2026-11-26T05:58:29.827180Z",
+    "started_at": "2026-11-26T05:58:29.822881Z",
+    "ended_at": null,
+    "rollout_decision": null,
+    "rollout_variant": null
+   }
+  ],
+  "status_counts": {
+   "created": 0,
+   "running": 1,
+   "paused": 0,
+   "completed": 0
+  }
+ }
+}

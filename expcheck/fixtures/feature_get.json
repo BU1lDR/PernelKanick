@@ -1,0 +1,54 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/v1/projects/1/features/1/",
+  "body": null
+ },
+ "status": 200,
+ "response": {
+  "id": 1,
+  "name": "expcheck_flag",
+  "type": "MULTIVARIATE",
+  "default_enabled": true,
+  "initial_value": "control",
+  "created_date": "2026-11-26T05:58:04.683683Z",
+  "description": null,
+  "tags": [],
+  "multivariate_options": [
+   {
+    "id": 1,
+    "uuid": "9312a33e-1b23-49c8-9adb-a3e5bc839ae6",
+    "type": "unicode",
+    "integer_value": null,
+    "string_value": "treatment",
+    "boolean_value": null,
+    "default_percentage_allocation": 0.0,
+    "key": "treatment"
+   }
+  ],
+  "is_archived": false,
+  "owners": [
+   {
+    "id": 1,
+    "email": "expcheck@example.com",
+    "first_name": "Exp",
+    "last_name": "Check",
+    "last_login": "2026-11-26T06:17:24.863769Z",
+    "uuid": "ba46b503-a096-4cc8-9cfb-d121b17213b5"
+   }
+  ],
+  "group_owners": [],
+  "uuid": "3132c665-16f2-483e-bc6b-89784c0d3591",
+  "project": 1,
+  "environment_feature_state": null,
+  "segment_feature_state": null,
+  "num_segment_overrides": 0,
+  "num_identity_overrides": null,
+  "is_num_identity_overrides_complete": true,
+  "is_server_key_only": false,
+  "last_modified_in_any_environment": null,
+  "last_modified_in_current_environment": null,
+  "metadata": [],
+  "code_references_counts": []
+ }
+}
