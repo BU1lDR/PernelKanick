@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "expcheck"
+version = "0.1.0"
+description = "Ground-truth verifier for self-hosted Flagsmith Experimentation"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = ["requests", "flagsmith>=6.3,<7"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+expcheck = "expcheck.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+markers = ["e2e: needs a live Flagsmith instance and EXPCHECK_TOKEN"]
+addopts = '-m "not e2e"'
