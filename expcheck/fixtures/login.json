@@ -1,0 +1,14 @@
+{
+ "request": {
+  "method": "POST",
+  "path": "/api/v1/auth/login/",
+  "body": {
+   "email": "<EMAIL>",
+   "password": "<PASSWORD>"
+  }
+ },
+ "status": 200,
+ "response": {
+  "key": "<TOKEN>"
+ }
+}

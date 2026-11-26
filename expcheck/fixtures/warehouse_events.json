@@ -1,0 +1,15 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/v1/environments/<ENV_KEY>/warehouse-connections/1/events/",
+  "body": null
+ },
+ "status": 200,
+ "response": {
+  "events": [
+   "$flag_exposure",
+   "calc_done"
+  ],
+  "is_truncated": false
+ }
+}

@@ -1,0 +1,47 @@
+{
+ "request": {
+  "method": "POST",
+  "path": "/api/v1/projects/1/features/",
+  "body": {
+   "name": "expcheck_flag",
+   "default_enabled": true,
+   "initial_value": "control",
+   "type": "MULTIVARIATE"
+  }
+ },
+ "status": 201,
+ "response": {
+  "id": 1,
+  "name": "expcheck_flag",
+  "type": "MULTIVARIATE",
+  "default_enabled": true,
+  "initial_value": "control",
+  "created_date": "2026-11-26T05:58:04.683683Z",
+  "description": null,
+  "tags": [],
+  "multivariate_options": [],
+  "is_archived": false,
+  "owners": [
+   {
+    "id": 1,
+    "email": "expcheck@example.com",
+    "first_name": "Exp",
+    "last_name": "Check",
+    "last_login": null,
+    "uuid": "ba46b503-a096-4cc8-9cfb-d121b17213b5"
+   }
+  ],
+  "group_owners": [],
+  "uuid": "3132c665-16f2-483e-bc6b-89784c0d3591",
+  "project": 1,
+  "environment_feature_state": null,
+  "segment_feature_state": null,
+  "num_segment_overrides": 0,
+  "num_identity_overrides": null,
+  "is_num_identity_overrides_complete": true,
+  "is_server_key_only": false,
+  "last_modified_in_any_environment": null,
+  "last_modified_in_current_environment": null,
+  "metadata": []
+ }
+}

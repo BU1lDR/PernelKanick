@@ -1,0 +1,63 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/v1/environments/<ENV_KEY>/experiments/2/results/",
+  "body": null
+ },
+ "status": 200,
+ "response": {
+  "results": {
+   "as_of": "2026-11-26T06:15:25.746419Z",
+   "last_error_at": null,
+   "refresh_requested_at": "2026-11-26T06:15:25.549643Z",
+   "payload": {
+    "metrics": [
+     {
+      "variants": {
+       "control": {
+        "n": 9,
+        "sum": 4.0,
+        "sum_squares": 4.0
+       },
+       "treatment": {
+        "n": 3,
+        "sum": 2.0,
+        "sum_squares": 2.0
+       }
+      },
+      "inference": {
+       "treatment": null
+      },
+      "metric_id": 2,
+      "conversions_timeseries": {
+       "points": [
+        {
+         "bucket": "2026-11-26T06:00:00+00:00",
+         "converted_identities": {
+          "control": 4,
+          "treatment": 2
+         }
+        }
+       ],
+       "granularity": "hour"
+      }
+     }
+    ],
+    "srm_p_value": null,
+    "exposures_timeseries": {
+     "points": [
+      {
+       "bucket": "2026-11-26T06:00:00+00:00",
+       "new_identities": {
+        "control": 9,
+        "treatment": 3
+       }
+      }
+     ],
+     "granularity": "hour"
+    }
+   },
+   "is_final": false
+  }
+ }
+}

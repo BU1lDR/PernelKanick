@@ -1,0 +1,13 @@
+{
+ "request": {
+  "method": "POST",
+  "path": "/api/v1/environments/<ENV_KEY>/experiments/2/complete/",
+  "body": null
+ },
+ "status": 400,
+ "response": {
+  "rollout_decision": [
+   "This field is required."
+  ]
+ }
+}

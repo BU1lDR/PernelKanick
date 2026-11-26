@@ -1,0 +1,22 @@
+{
+ "request": {
+  "method": "POST",
+  "path": "/api/v1/events/",
+  "headers": {
+   "X-Environment-Key": "<env>"
+  },
+  "body": {
+   "events": [
+    {
+     "event": "x",
+     "identifier": "u",
+     "timestamp": 0
+    }
+   ]
+  }
+ },
+ "status": 404,
+ "response": {
+  "detail": "This environment does not store events in Flagsmith."
+ }
+}

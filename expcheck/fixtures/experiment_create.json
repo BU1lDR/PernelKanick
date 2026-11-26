@@ -1,0 +1,45 @@
+{
+ "request": {
+  "method": "POST",
+  "path": "/api/v1/environments/<ENV_KEY>/experiments/",
+  "body": {
+   "feature": 1,
+   "name": "expcheck_spike_exp",
+   "hypothesis": "expcheck synthetic traffic",
+   "metrics": [
+    {
+     "metric": 1,
+     "expected_direction": "increase"
+    }
+   ],
+   "experiment_rollout": {
+    "enabled": true,
+    "rollout_percentage": 100,
+    "feature_state_value": {
+     "type": "string",
+     "value": "control"
+    },
+    "multivariate_feature_state_values": [
+     {
+      "multivariate_feature_option": 1,
+      "percentage_allocation": 50
+     }
+    ]
+   }
+  }
+ },
+ "status": 201,
+ "response": {
+  "id": 1,
+  "feature": 1,
+  "name": "expcheck_spike_exp",
+  "hypothesis": "expcheck synthetic traffic",
+  "status": "created",
+  "created_at": "2026-11-26T05:58:29.489539Z",
+  "updated_at": "2026-11-26T05:58:29.540095Z",
+  "started_at": null,
+  "ended_at": null,
+  "rollout_decision": null,
+  "rollout_variant": null
+ }
+}

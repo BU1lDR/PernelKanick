@@ -1,0 +1,49 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/v1/organisations/",
+  "body": null
+ },
+ "status": 200,
+ "response": {
+  "count": 1,
+  "next": null,
+  "previous": null,
+  "results": [
+   {
+    "id": 1,
+    "uuid": "b693b479-176d-4a91-bec9-9fe22d0ba057",
+    "name": "expcheck_org",
+    "created_date": "2026-11-26T05:56:20.789664Z",
+    "webhook_notification_email": null,
+    "num_seats": 1,
+    "subscription": {
+     "id": 1,
+     "has_active_billing_periods": false,
+     "current_billing_period": null,
+     "deleted_at": null,
+     "uuid": "deebd8ef-2f78-4e28-bb6a-e143ed276db7",
+     "subscription_id": null,
+     "subscription_date": null,
+     "plan": "free",
+     "max_seats": 1,
+     "max_api_calls": 50000,
+     "cancellation_date": null,
+     "customer_id": null,
+     "billing_status": null,
+     "payment_method": null,
+     "notes": null
+    },
+    "role": "ADMIN",
+    "persist_trait_data": true,
+    "block_access_to_admin": false,
+    "stop_serving_flags": false,
+    "api_limit_restriction_enabled": false,
+    "api_limit_grace_period_used": false,
+    "overage_billing_eligible": false,
+    "restrict_project_create_to_admin": false,
+    "force_2fa": false
+   }
+  ]
+ }
+}

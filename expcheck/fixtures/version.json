@@ -1,0 +1,12 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/v1/organisations/"
+ },
+ "status": 200,
+ "response": {
+  "_headers": {
+   "Flagsmith-Version": "2.295.2"
+  }
+ }
+}

@@ -1,0 +1,31 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/v1/environments/<ENV_KEY>/experiments/1/exposures/",
+  "body": null
+ },
+ "status": 200,
+ "response": {
+  "exposures": {
+   "as_of": "2026-11-26T06:02:47.392192Z",
+   "last_error_at": null,
+   "refresh_requested_at": "2026-11-26T06:02:47.082302Z",
+   "payload": {
+    "timeseries": {
+     "points": [
+      {
+       "bucket": "2026-11-26T06:00:00+00:00",
+       "new_identities": {
+        "control": 68,
+        "treatment": 74
+       }
+      }
+     ],
+     "granularity": "hour"
+    },
+    "excluded_identities": 0
+   },
+   "is_final": false
+  }
+ }
+}

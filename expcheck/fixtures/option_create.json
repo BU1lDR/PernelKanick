@@ -1,0 +1,25 @@
+{
+ "request": {
+  "method": "POST",
+  "path": "/api/v1/projects/1/features/1/mv-options/",
+  "body": {
+   "type": "unicode",
+   "string_value": "treatment",
+   "default_percentage_allocation": 0,
+   "key": "treatment",
+   "feature": 1
+  }
+ },
+ "status": 201,
+ "response": {
+  "id": 1,
+  "uuid": "9312a33e-1b23-49c8-9adb-a3e5bc839ae6",
+  "type": "unicode",
+  "integer_value": null,
+  "string_value": "treatment",
+  "boolean_value": null,
+  "default_percentage_allocation": 0.0,
+  "key": "treatment",
+  "feature": 1
+ }
+}

@@ -1,0 +1,31 @@
+{
+ "request": {
+  "method": "POST",
+  "path": "/api/v1/environments/",
+  "body": {
+   "name": "expcheck_env",
+   "project": 1
+  }
+ },
+ "status": 201,
+ "response": {
+  "id": 1,
+  "uuid": "13d5a58e-dc3c-4ccb-a164-ee8fe84988d9",
+  "name": "expcheck_env",
+  "api_key": "<ENV_KEY>",
+  "description": null,
+  "project": 1,
+  "minimum_change_request_approvals": null,
+  "allow_client_traits": true,
+  "banner_text": null,
+  "banner_colour": null,
+  "hide_disabled_flags": null,
+  "use_mv_v2_evaluation": true,
+  "use_identity_composite_key_for_hashing": true,
+  "hide_sensitive_data": false,
+  "use_v2_feature_versioning": false,
+  "use_identity_overrides_in_local_eval": true,
+  "is_creating": false,
+  "metadata": []
+ }
+}

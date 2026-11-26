@@ -1,0 +1,51 @@
+{
+ "request": {
+  "method": "POST",
+  "path": "/api/v1/environments/<ENV_KEY>/experiments/2/complete/",
+  "body": {
+   "rollout_decision": "control"
+  }
+ },
+ "status": 200,
+ "response": {
+  "id": 2,
+  "feature": {
+   "id": 2,
+   "name": "expcheck_flag",
+   "type": "MULTIVARIATE",
+   "initial_value": "control",
+   "multivariate_options": [
+    {
+     "id": 2,
+     "uuid": "aab5010d-94ce-4259-a71b-2238b520c3fd",
+     "type": "unicode",
+     "integer_value": null,
+     "string_value": "treatment",
+     "boolean_value": null,
+     "default_percentage_allocation": 0.0,
+     "key": "treatment"
+    }
+   ]
+  },
+  "name": "exp_b",
+  "hypothesis": "h",
+  "status": "completed",
+  "metrics": [
+   {
+    "id": 2,
+    "metric": 2,
+    "metric_name": "expcheck_calc_done",
+    "aggregation": "occurrence",
+    "direction": "up",
+    "expected_direction": "increase",
+    "created_at": "2026-11-26T06:15:24.520548Z"
+   }
+  ],
+  "created_at": "2026-11-26T06:15:24.518931Z",
+  "updated_at": "2026-11-26T06:15:27.759830Z",
+  "started_at": "2026-11-26T06:15:24.684199Z",
+  "ended_at": "2026-11-26T06:15:27.662014Z",
+  "rollout_decision": "control",
+  "rollout_variant": null
+ }
+}

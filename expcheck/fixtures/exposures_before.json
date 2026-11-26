@@ -1,0 +1,11 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/v1/environments/<ENV_KEY>/experiments/1/exposures/",
+  "body": null
+ },
+ "status": 200,
+ "response": {
+  "exposures": null
+ }
+}

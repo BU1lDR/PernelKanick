@@ -1,0 +1,43 @@
+{
+ "request": {
+  "method": "POST",
+  "path": "/api/v1/events",
+  "headers": {
+   "Content-Type": "application/json; charset=utf-8",
+   "X-Environment-Key": "<ENV_KEY>",
+   "Flagsmith-SDK-User-Agent": "flagsmith-python-sdk/6.7.0"
+  },
+  "body": {
+   "events": [
+    {
+     "event": "$flag_exposure",
+     "feature_name": "expcheck_flag",
+     "identifier": "t0_capture",
+     "value": "control",
+     "traits": null,
+     "metadata": {
+      "experiment_id": 1,
+      "sdk_version": "6.7.0"
+     },
+     "timestamp": 1795673563570
+    },
+    {
+     "event": "calc_done",
+     "feature_name": null,
+     "identifier": "t0_capture",
+     "value": null,
+     "traits": null,
+     "metadata": {
+      "sdk_version": "6.7.0"
+     },
+     "timestamp": 1795673563570
+    }
+   ]
+  }
+ },
+ "status": 202,
+ "response": {
+  "accepted": 2,
+  "rejected": []
+ }
+}

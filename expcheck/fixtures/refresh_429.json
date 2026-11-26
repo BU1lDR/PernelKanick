@@ -1,0 +1,11 @@
+{
+ "request": {
+  "method": "POST",
+  "path": "/api/v1/environments/<ENV_KEY>/experiments/1/results/refresh/",
+  "body": null
+ },
+ "status": 429,
+ "response": {
+  "detail": "A refresh was requested recently. Try again later. Expected available in 300 seconds."
+ }
+}

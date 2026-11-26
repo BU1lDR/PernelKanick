@@ -1,0 +1,60 @@
+{
+ "request": {
+  "method": "POST",
+  "path": "/api/v1/events/",
+  "headers": {
+   "X-Environment-Key": "<ENV_KEY>"
+  },
+  "body": {
+   "events": [
+    {
+     "event": "calc_done",
+     "identifier": "t0_edge_ok",
+     "timestamp": 1795673563649
+    },
+    {
+     "event": "calc_done",
+     "identifier": "t0_edge_old",
+     "timestamp": 1794723163649
+    },
+    {
+     "event": "xxxxxxxxxx...(300 chars)",
+     "identifier": "t0_edge_long",
+     "timestamp": 1795673563649
+    },
+    {
+     "event": "$reserved",
+     "identifier": "t0_edge_dollar",
+     "timestamp": 1795673563649
+    },
+    {
+     "event": "calc_done",
+     "identifier": "t0_edge_future",
+     "timestamp": 1795781563649
+    }
+   ]
+  }
+ },
+ "status": 202,
+ "response": {
+  "accepted": 1,
+  "rejected": [
+   {
+    "index": 1,
+    "error": "timestamp: Timestamp is older than 10 days."
+   },
+   {
+    "index": 2,
+    "error": "event: Ensure this field has no more than 256 characters."
+   },
+   {
+    "index": 3,
+    "error": "event: The `$` prefix is reserved."
+   },
+   {
+    "index": 4,
+    "error": "timestamp: Timestamp is too far in the future."
+   }
+  ]
+ }
+}

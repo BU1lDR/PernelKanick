@@ -1,0 +1,11 @@
+{
+ "request": {
+  "method": "POST",
+  "path": "/api/v1/environments/<ENV_KEY>/experiments/1/exposures/refresh/",
+  "body": null
+ },
+ "status": 202,
+ "response": {
+  "_non_json": ""
+ }
+}

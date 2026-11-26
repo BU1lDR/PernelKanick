@@ -1,0 +1,30 @@
+{
+ "request": {
+  "method": "POST",
+  "path": "/api/v1/projects/",
+  "body": {
+   "name": "expcheck_spike",
+   "organisation": 1
+  }
+ },
+ "status": 201,
+ "response": {
+  "id": 1,
+  "uuid": "5b626a67-f0ac-49b9-ab5a-18c828122dc5",
+  "name": "expcheck_spike",
+  "organisation": 1,
+  "hide_disabled_flags": false,
+  "enable_dynamo_db": false,
+  "migration_status": "NOT_APPLICABLE",
+  "use_edge_identities": false,
+  "prevent_flag_defaults": false,
+  "enable_realtime_updates": false,
+  "only_allow_lower_case_feature_names": true,
+  "feature_name_regex": null,
+  "show_edge_identity_overrides_for_feature": false,
+  "stale_flags_limit_days": 30,
+  "edge_v2_migration_status": "NOT_STARTED",
+  "minimum_change_request_approvals": null,
+  "enforce_feature_owners": false
+ }
+}
