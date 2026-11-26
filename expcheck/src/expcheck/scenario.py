@@ -20,6 +20,7 @@ from flagsmith.analytics import EventProcessorConfig
 
 from expcheck.api import (
     CONTROL,
+    AdapterMismatch,
     FlagsmithApi,
     Metric,
     Option,
@@ -95,6 +96,7 @@ class Observation:
     cleaned_up: bool = False
     cleanup_error: str | None = None
     fatal_error: str | None = None
+    adapter_mismatch: AdapterMismatch | None = None  # set when fatal_error came from the REST adapter
     rest_calls: int = 0
     elapsed_s: float = 0.0
 
@@ -207,6 +209,8 @@ class _Run:
             self._execute()
         except Exception as exc:
             self.obs.fatal_error = self._describe(exc)
+            if isinstance(exc, AdapterMismatch):
+                self.obs.adapter_mismatch = exc
         finally:  # also runs when Ctrl-C ends the run
             self._cleanup()
             self.obs.rest_calls = self.api.calls

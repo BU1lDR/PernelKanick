@@ -1,0 +1,11 @@
+server http://localhost:8000   flagsmith 2.295.2
+scenario known-lift   N=400   control 20% / treatment 35%
+ PASS instance      API reachable, token valid, server 2.295.2
+ PASS warehouse     connected (flagsmith_database)
+ PASS setup         option keys ok, metric calc_done, experiment running
+ PASS evaluation    400/400 identities enrolled (control 203, treatment 197)
+ PASS transport     sent 400 exposures + 110 conversions + 1 canary, warehouse saw 511, canary rejected=0
+ PASS metric-name   calc_done present
+ PASS compute       as_of advanced in 4.1 s
+ PASS attribution   control 203/41, treatment 197/69: matches ledger
+result: PASS (8/8)   38 s   exit 0

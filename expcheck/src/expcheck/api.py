@@ -20,6 +20,7 @@ from expcheck.stats import Inference, VariantStats
 CONTROL = "control"
 HYPOTHESIS = "expcheck synthetic traffic"
 VERSION_HEADER = "Flagsmith-Version"
+TESTED_SERVER_VERSION = "2.295.2"  # the release every recorded response in fixtures/ came from
 
 
 class AdapterMismatch(Exception):

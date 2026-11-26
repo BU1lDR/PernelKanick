@@ -79,6 +79,7 @@ def test_observation_defaults_are_empty():
     obs = Observation()
     assert obs.evaluations == {} and obs.options == () and obs.rest_calls == 0
     assert obs.connection is None and obs.results is None and obs.fatal_error is None and obs.cleaned_up is False
+    assert obs.adapter_mismatch is None
 
 
 def test_config_hides_the_token_in_repr():
@@ -314,6 +315,22 @@ def test_nothing_to_clean_when_the_organisation_was_never_created():
     _, obs = rig.run()
     assert obs.fatal_error and rig.api_calls("delete_organisation") == [] and obs.cleaned_up is False
     assert obs.project_name is None
+
+
+def test_an_adapter_mismatch_is_kept_as_such_for_the_report():
+    rig = Rig()
+    mismatch = AdapterMismatch("/api/v1/projects/", 404, "gone")
+    rig.api.raises["create_project"] = mismatch
+    _, obs = rig.run()
+    assert obs.adapter_mismatch is mismatch
+    assert obs.fatal_error.startswith("AdapterMismatch") and obs.cleaned_up is True
+
+
+def test_other_errors_are_not_adapter_mismatches():
+    rig = Rig()
+    rig.api.raises["create_project"] = RuntimeError("boom")
+    _, obs = rig.run()
+    assert obs.adapter_mismatch is None and obs.fatal_error.startswith("RuntimeError")
 
 
 def test_cleanup_runs_once_on_keyboard_interrupt():
