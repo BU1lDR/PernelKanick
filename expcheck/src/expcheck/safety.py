@@ -31,6 +31,11 @@ def is_cloud_host(url: str) -> bool:
     return _cloud(_host(url))
 
 
+def is_local_host(url: str) -> bool:
+    """True when `url` points at this machine. Raises SafetyError for a URL that is no http(s) address."""
+    return _host(url) in LOCAL_HOSTS
+
+
 def check_write_target(url: str, allow_remote: Sequence[str] = ()) -> None:
     """Raise SafetyError unless `url` may receive writes.
 

@@ -8,6 +8,7 @@ never a traceback and never a silent wrong answer.
 from __future__ import annotations
 
 import re
+import secrets
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Callable, Mapping, Sequence
@@ -223,6 +224,12 @@ def _mask(path: str) -> str:
     return re.sub(r"(/environments/)[^/]+", r"\1<env>", path)
 
 
+def _root(url: str) -> str:
+    """The instance's address without a trailing slash or the /api/v1 path someone copied along."""
+    base = url.rstrip("/")
+    return base[: -len("/api/v1")] if base.endswith("/api/v1") else base
+
+
 class FlagsmithApi:
     """Thin client. Writes pass the target guard first; a read-only client refuses them all."""
 
@@ -236,8 +243,7 @@ class FlagsmithApi:
         scheme: str = "Token",
         timeout: float = 30.0,
     ) -> None:
-        base = base_url.rstrip("/")
-        self._base = base[: -len("/api/v1")] if base.endswith("/api/v1") else base
+        self._base = _root(base_url)
         self._token = token
         self._session = session or requests.Session()
         self._read_only = read_only
@@ -424,3 +430,28 @@ class FlagsmithApi:
         """Hides the organisation and everything in it. Only `expcheck_` names are accepted."""
         require_prefix(org.name)
         self._request("DELETE", f"/api/v1/organisations/{org.id}/", ok=(204,), write=True, parse=False)
+
+
+REGISTER_PATH = "/api/v1/auth/users/"
+
+
+def register_user(base_url: str, allow_remote: Sequence[str] = (), session: requests.Session | None = None, timeout: float = 30.0) -> str:
+    """Register a throwaway user on an instance that allows self-registration (the stock stack does) and return its token.
+
+    The password is random, sent once and never kept: the user exists only to own expcheck's token.
+    No Authorization header goes out, because a header without valid credentials is answered 401 before the route is looked at.
+    """
+    base = _root(base_url)
+    check_write_target(base, allow_remote)
+    tag, password = secrets.token_hex(5), f"Pw-{secrets.token_hex(16)}-Aa1!"
+    body = {"email": f"expcheck_{tag}@example.com", "first_name": "expcheck", "last_name": tag, "password": password, "re_password": password}
+    try:
+        resp = (session or requests.Session()).request("POST", base + REGISTER_PATH, json=body, timeout=timeout)
+    except requests.RequestException as exc:  # its text embeds the full URL: keep the class name only
+        raise AdapterMismatch(REGISTER_PATH, None, type(exc).__name__) from None
+    if resp.status_code != 201:
+        raise AdapterMismatch(REGISTER_PATH, resp.status_code, redact(resp.text, [password])[:200])
+    try:
+        return resp.json()["key"]  # the registration answer carries the user's token, so no login call follows
+    except (ValueError, KeyError, TypeError):
+        raise AdapterMismatch(REGISTER_PATH, resp.status_code, "the answer has no token") from None

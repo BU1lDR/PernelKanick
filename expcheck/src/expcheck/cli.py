@@ -1,7 +1,8 @@
 """Command line. `expcheck run` builds a disposable experiment, sends known traffic through the real
 SDK and reports on every hop between the SDK and the numbers the platform shows.
 
-The token is read from the environment only, so it never lands in a shell history or a process list.
+The token comes from the environment, or for a local server from the file `expcheck bootstrap` wrote, and never
+from an argument, so it never lands in a shell history or a process list.
 Exit codes: 0 every hop passed, 1 a hop failed, 2 expcheck could not judge or could not run.
 `--inject all` is the self-test: a clean control run, then each fault alone, to show the checker catches them.
 """
@@ -17,7 +18,8 @@ from dataclasses import replace
 from typing import Callable, Mapping, Sequence, TextIO
 
 from expcheck import __version__
-from expcheck.api import TESTED_SERVER_VERSION, AdapterMismatch, FlagsmithApi
+from expcheck.api import TESTED_SERVER_VERSION, AdapterMismatch, FlagsmithApi, register_user
+from expcheck.bootstrap import bootstrap, read_token
 from expcheck.compose import ComposeControl, restore_hint
 from expcheck.diagnose import evaluate_hops
 from expcheck.doctor import SelectionError, collect_snapshot, inspect_findings
@@ -34,7 +36,7 @@ from expcheck.report import (
     render_table,
     selftest_exit_code,
 )
-from expcheck.safety import SafetyError, check_write_target, is_cloud_host, redact
+from expcheck.safety import SafetyError, check_write_target, is_cloud_host, is_local_host, redact
 from expcheck.scenario import ScenarioConfig, cleanup_warning, count_events_sent, default_sdk_factory, post_events, run_scenario, send_canary
 
 DEFAULT_SERVER = "http://localhost:8000"
@@ -43,8 +45,9 @@ MAX_N = 10_000
 
 ENVIRONMENT_HELP = """\
 environment:
-  EXPCHECK_TOKEN        API token of the instance under test (required; never an argument).
-                        A user token works; an organisation key cannot create the disposable organisation.
+  EXPCHECK_TOKEN        API token of the instance under test; never an argument. A user token works; an organisation
+                        key cannot create the disposable organisation. For a local --server the default is the token
+                        `expcheck bootstrap` saved in ./.expcheck.env.
   EXPCHECK_SERVER       default for --server
   EXPCHECK_EVENTS_URL   default for --events-url
   EXPCHECK_COMPOSE_FILE default for --compose-file
@@ -57,8 +60,9 @@ exit codes:
 
 INSPECT_HELP = """\
 environment:
-  EXPCHECK_TOKEN        API token (required; never an argument). Self-hosted: a user token. Flagsmith Cloud:
-                        an organisation API key (Organisation Settings > API Access), which is an admin credential.
+  EXPCHECK_TOKEN        API token; never an argument. Self-hosted: a user token (for a local --server the default is the
+                        token `expcheck bootstrap` saved in ./.expcheck.env). Flagsmith Cloud: an organisation API key
+                        (Organisation Settings > API Access), which is an admin credential.
   EXPCHECK_ENVIRONMENT  the environment's key from the SDK Keys page (default for --environment)
   EXPCHECK_SERVER       default for --server
 
@@ -146,6 +150,15 @@ def _parser() -> argparse.ArgumentParser:
     inspect.add_argument("--api-key", action="store_true", help="send the token as an organisation API key ('Api-Key'); always the case on flagsmith.com")
     inspect.add_argument("--allow-remote", action="append", metavar="HOST", help="allow --refresh on this one non-local host (repeatable); Flagsmith Cloud is never allowed")
     inspect.add_argument("--json", action="store_true", help="print the findings as JSON on stdout")
+    boot = commands.add_parser(
+        "bootstrap", help="give a fresh local instance a user and save its token for run and inspect",
+        description="Register a throwaway user on a local Flagsmith (the stock stack allows it) and save that user's token in "
+        "./.expcheck.env, which run and inspect read when EXPCHECK_TOKEN is not set. The token is never printed. Run it again and it "
+        "changes nothing while the instance still accepts the saved token; delete the file to get a new user.",
+        formatter_class=raw, allow_abbrev=False,
+    )  # fmt: skip
+    boot.add_argument("--server", metavar="URL", help=f"Flagsmith API to register on (default: $EXPCHECK_SERVER or {DEFAULT_SERVER})")
+    boot.add_argument("--allow-remote", action="append", metavar="HOST", help="allow registering on this one non-local host (repeatable); Flagsmith Cloud is never allowed")
     return parser
 
 
@@ -153,11 +166,26 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     return _parser().parse_args(argv)
 
 
+def _server(args: argparse.Namespace, env: Mapping[str, str]) -> str:
+    return (args.server or env.get("EXPCHECK_SERVER") or DEFAULT_SERVER).rstrip("/")
+
+
+def _with_saved_token(args: argparse.Namespace, env: Mapping[str, str]) -> Mapping[str, str]:
+    """`env`, plus the token `expcheck bootstrap` saved when it holds none. Only a local server ever gets the saved token."""
+    if env.get("EXPCHECK_TOKEN", "").strip():
+        return env
+    try:
+        saved = read_token() if is_local_host(_server(args, env)) else None
+    except SafetyError:  # not an http(s) address: the commands report that themselves
+        saved = None
+    return {**env, "EXPCHECK_TOKEN": saved} if saved else env
+
+
 def build_config(args: argparse.Namespace, env: Mapping[str, str]) -> ScenarioConfig:
     token = env.get("EXPCHECK_TOKEN", "").strip()
     if not token:
-        raise UsageError("EXPCHECK_TOKEN is not set. Put the token of the instance under test in that environment variable; it is never read from an argument.")
-    server = (args.server or env.get("EXPCHECK_SERVER") or DEFAULT_SERVER).rstrip("/")
+        raise UsageError("EXPCHECK_TOKEN is not set. Put the token of the instance under test in that environment variable (it is never read from an argument), or run `expcheck bootstrap` on a fresh local instance.")
+    server = _server(args, env)
     events_url = (args.events_url or env.get("EXPCHECK_EVENTS_URL") or server + "/api/").rstrip("/") + "/"  # the SDK appends v1/events to it
     treatment = args.control_rate if args.aa else KNOWN_LIFT if args.treatment_rate is None else args.treatment_rate
     try:
@@ -229,7 +257,7 @@ def _refresh_note(refresh: Mapping[str, int]) -> str:
 def _inspect(args: argparse.Namespace, api_factory: Callable[..., FlagsmithApi], env: Mapping[str, str], out: TextIO, err: TextIO) -> int:
     token = env.get("EXPCHECK_TOKEN", "").strip()
     env_key = (args.environment or env.get("EXPCHECK_ENVIRONMENT") or "").strip()
-    server = (args.server or env.get("EXPCHECK_SERVER") or DEFAULT_SERVER).rstrip("/")
+    server = _server(args, env)
     allow_remote = tuple(args.allow_remote or ())
     secrets = [token, env_key]
     try:
@@ -271,14 +299,20 @@ def main(
     canary=send_canary,
     compose_factory: Callable[[str], ComposeControl] = ComposeControl,
     ingest=post_events,
+    register: Callable[..., str] = register_user,
     env: Mapping[str, str] | None = None,
     out: TextIO | None = None,
     err: TextIO | None = None,
 ) -> int:
+    real_environment = env is None  # an injected environment (the tests') never falls back to the saved token
     env = os.environ if env is None else env
     out = sys.stdout if out is None else out
     err = sys.stderr if err is None else err
     args = parse_args(argv)
+    if args.command == "bootstrap":
+        return bootstrap(_server(args, env), tuple(args.allow_remote or ()), api_factory, register, out, err)
+    if real_environment:
+        env = _with_saved_token(args, env)
     if args.command == "inspect":
         return _inspect(args, api_factory, env, out, err)
     selftest = _selftest(args)

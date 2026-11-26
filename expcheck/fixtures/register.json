@@ -1,0 +1,25 @@
+{
+ "request": {
+  "method": "POST",
+  "path": "/api/v1/auth/users/",
+  "body": {
+   "email": "<EMAIL>",
+   "first_name": "<NAME>",
+   "last_name": "<NAME>",
+   "password": "<PASSWORD>",
+   "re_password": "<PASSWORD>"
+  }
+ },
+ "status": 201,
+ "response": {
+  "first_name": "<NAME>",
+  "last_name": "<NAME>",
+  "sign_up_type": null,
+  "email": "<EMAIL>",
+  "id": 11,
+  "is_active": true,
+  "marketing_consent_given": true,
+  "uuid": "<UUID>",
+  "key": "<TOKEN>"
+ }
+}
