@@ -11,8 +11,8 @@ import pytest
 from expcheck.api import Option, WarehouseConnection, WarehouseEvents
 from expcheck.diagnose import CAUSES, DEPENDS_ON, HOPS, evaluate_hops
 from expcheck.scenario import CanaryResult, EvalResult, Observation
-from expcheck.stats import VariantStats
-from tests.unit.fakes import NAMES, T0
+from expcheck.stats import Inference, VariantStats
+from tests.unit.fakes import CLEAN_INFERENCE, CLEAN_SRM_P, NAMES, T0
 from tests.unit.helpers import clean_ledger, clean_observation
 
 TABLE_CAUSES = (
@@ -20,7 +20,7 @@ TABLE_CAUSES = (
     "option_without_key experiment_not_running key_rejected evaluation_failed not_enrolled events_url_unreachable "
     "events_rejected events_missing events_duplicated event_name_case event_name_near_miss event_name_absent "
     "task_processor_stalled compute_error refresh_throttled conversions_not_attributed counts_mismatch "
-    "identities_excluded below_floor"
+    "identities_excluded below_floor stats_mismatch stats_undefined"
 ).split()
 
 
@@ -59,14 +59,14 @@ def computation(which):
 # ---- the passing run ------------------------------------------------------------------------
 
 
-def test_clean_observation_passes_hops_1_to_8():
-    assert [r.status for r in evaluate()] == ["PASS"] * 8
+def test_clean_observation_passes_every_hop():
+    assert [r.status for r in evaluate()] == ["PASS"] * 9
 
 
 def test_evaluate_returns_one_result_per_hop():
     results = evaluate()
     assert [r.name for r in results] == list(HOPS)
-    assert [r.hop for r in results] == list(range(1, 9))
+    assert [r.hop for r in results] == list(range(1, 10))
 
 
 def test_pass_details_follow_the_mock_output():
@@ -80,12 +80,13 @@ def test_pass_details_follow_the_mock_output():
         "metric-name": "calc_done present",
         "compute": "as_of advanced in 4.1 s",
         "attribution": "control 203/41, treatment 197/69: matches ledger",
+        "stats": "lift +73.4% (+15.5% to +131.3%, excludes zero), chance to win 99.4%: matches the recomputation",
     }
 
 
 def test_hops_and_dependencies_are_pinned():
-    assert HOPS == ("instance", "warehouse", "setup", "evaluation", "transport", "metric-name", "compute", "attribution")
-    assert DEPENDS_ON == {2: (1,), 3: (2,), 4: (3,), 5: (4,), 6: (5,), 7: (3,), 8: (6, 7)}
+    assert HOPS == ("instance", "warehouse", "setup", "evaluation", "transport", "metric-name", "compute", "attribution", "stats")
+    assert DEPENDS_ON == {2: (1,), 3: (2,), 4: (3,), 5: (4,), 6: (5,), 7: (3,), 8: (6, 7), 9: (8,)}
 
 
 # ---- hop 1: instance ------------------------------------------------------------------------
@@ -115,7 +116,7 @@ def test_a_server_error_is_its_own_cause():
 
 def test_nothing_observed_is_all_skip_never_pass():
     results = evaluate_hops(None, Observation())
-    assert [r.status for r in results] == ["SKIP"] * 8
+    assert [r.status for r in results] == ["SKIP"] * 9
     assert result(results, "instance").detail == "not observed"
 
 
@@ -163,7 +164,7 @@ def test_experiment_not_running():
     results = evaluate(experiment_status="created")
     r = assert_fail(results, "setup", "experiment_not_running")
     assert "created" in r.detail
-    assert_blocked(results, HOPS[3:], "setup")  # hops 4 to 8, hop 7 included
+    assert_blocked(results, HOPS[3:], "setup")  # hops 4 to 9, hop 7 included
 
 
 def test_a_metric_that_was_not_read_back_is_not_observed():
@@ -190,7 +191,7 @@ def test_key_rejected_at_evaluation():
     results = evaluate(evaluations=evaluations)
     r = assert_fail(results, "evaluation", "key_rejected")
     assert "401" in r.detail and "400/400" in r.detail
-    assert_blocked(results, ("transport", "metric-name", "attribution"), "evaluation")
+    assert_blocked(results, ("transport", "metric-name", "attribution", "stats"), "evaluation")
     assert result(results, "compute").status == "PASS"  # hop 7 depends on the setup only
 
 
@@ -229,7 +230,7 @@ def test_nobody_enrolled_leaves_no_ledger():
     obs = dataclasses.replace(obs, evaluations={i: EvalResult(None, False) for i in obs.evaluations})
     results = evaluate_hops(None, obs)
     assert "0/400" in assert_fail(results, "evaluation", "not_enrolled").detail
-    assert_blocked(results, ("transport", "metric-name", "attribution"), "evaluation")
+    assert_blocked(results, ("transport", "metric-name", "attribution", "stats"), "evaluation")
 
 
 # ---- hop 5: transport -----------------------------------------------------------------------
@@ -239,7 +240,7 @@ def test_transport_events_url_unreachable():
     results = evaluate(canary=CanaryResult(None, None, (), "ConnectionError"))
     r = assert_fail(results, "transport", "events_url_unreachable")
     assert "ConnectionError" in r.detail
-    assert_blocked(results, ("metric-name", "attribution"), "transport")
+    assert_blocked(results, ("metric-name", "attribution", "stats"), "transport")
 
 
 @pytest.mark.parametrize("status", [404, 500])
@@ -342,7 +343,7 @@ def test_compute_stalled(which):
     r = assert_fail(results, "compute", "task_processor_stalled")
     other = "exposures" if which == "results" else "results"
     assert which in r.detail and other not in r.detail
-    assert_blocked(results, ("attribution",), "compute")
+    assert_blocked(results, ("attribution", "stats"), "compute")
 
 
 @pytest.mark.parametrize("which", ["results", "exposures"])
@@ -386,7 +387,7 @@ def test_refresh_throttled_is_skip(which):
     results = evaluate(**{f"{which}_refresh_status": 429})
     r = assert_skip_with_cause(results, "compute", "refresh_throttled")
     assert r.fix == CAUSES["refresh_throttled"].fix
-    assert_blocked(results, ("attribution",), "compute")
+    assert_blocked(results, ("attribution", "stats"), "compute")
 
 
 def test_a_throttle_does_not_hide_a_real_error():
@@ -489,13 +490,112 @@ def test_a_mismatch_below_the_floor_is_still_a_failure():
     assert_fail(evaluate_hops(ledger, obs), "attribution", "counts_mismatch")
 
 
+# ---- hop 9: stats ---------------------------------------------------------------------------
+
+# Worked by hand with math only, never with expcheck.stats, so the tests below have an independent referee.
+AA_INFERENCE = Inference(-0.01980933514918902, -0.40514151858286346, 0.3655228482844854, 0.4598709922910141)  # 203/41 vs 197/39
+SKEWED_INFERENCE = Inference(0.7666666666666666, 0.1836790348596118, 1.3496542984737214, 0.9950238202751364)  # 250/50 vs 150/53
+
+
+def with_stats(**changes):
+    """The clean results with some of the platform's figures replaced."""
+    results = computation("results")
+    return dataclasses.replace(results, inference=dataclasses.replace(results.inference, **changes))
+
+
+def with_srm(p_value):
+    return dataclasses.replace(computation("results"), srm_p_value=p_value)
+
+
+def with_inference(ledger, inference):
+    obs = clean_observation(ledger)
+    return dataclasses.replace(obs, results=dataclasses.replace(obs.results, inference=inference))
+
+
+@pytest.mark.parametrize("name", ["lift", "ci_low", "ci_high", "chance_to_win"])
+def test_a_figure_the_platform_gets_wrong_is_named(name):
+    wrong = getattr(CLEAN_INFERENCE, name) - 0.01
+    r = assert_fail(evaluate(results=with_stats(**{name: wrong})), "stats", "stats_mismatch")
+    assert r.detail.startswith(f"{name}: platform ") and ";" not in r.detail
+
+
+def test_the_mismatch_shows_both_values():
+    r = assert_fail(evaluate(results=with_stats(lift=0.7241834839668193)), "stats", "stats_mismatch")
+    assert r.detail == "lift: platform 0.724183, recomputed 0.734183"
+
+
+def test_every_wrong_figure_is_named():
+    r = assert_fail(evaluate(results=with_stats(ci_low=0.0, ci_high=2.0)), "stats", "stats_mismatch")
+    assert r.detail == "ci_low: platform 0, recomputed 0.155114; ci_high: platform 2, recomputed 1.31325"
+
+
+def test_a_difference_below_the_tolerance_passes():
+    assert result(evaluate(results=with_stats(lift=CLEAN_INFERENCE.lift + 1e-9)), "stats").status == "PASS"
+
+
+def test_no_statistics_over_the_floors_is_a_mismatch():
+    r = assert_fail(evaluate(results=dataclasses.replace(computation("results"), inference=None)), "stats", "stats_mismatch")
+    assert r.detail == "the platform reported no statistics although both arms are over the floors"
+
+
+def test_an_interval_that_spans_zero_is_reported_as_such():
+    ledger = clean_ledger(control_rate=0.2, treatment_rate=0.2)  # an A/A: the same rate in both arms
+    r = result(evaluate_hops(ledger, with_inference(ledger, AA_INFERENCE)), "stats")
+    assert (r.status, r.detail) == (
+        "PASS",
+        "lift -2.0% (-40.5% to +36.6%, spans zero), chance to win 46.0%: matches the recomputation",
+    )
+
+
+def test_an_aa_interval_that_excludes_zero_is_a_mismatch():
+    ledger = clean_ledger(control_rate=0.2, treatment_rate=0.2)
+    wrong = dataclasses.replace(AA_INFERENCE, ci_high=-0.1)
+    assert_fail(evaluate_hops(ledger, with_inference(ledger, wrong)), "stats", "stats_mismatch")
+
+
+def test_an_srm_the_platform_reports_is_compared():
+    r = result(evaluate(results=with_srm(CLEAN_SRM_P)), "stats")
+    assert r.status == "PASS" and r.detail.endswith("chance to win 99.4%, SRM p 0.764: matches the recomputation")
+
+
+def test_an_srm_the_platform_gets_wrong_is_named():
+    r = assert_fail(evaluate(results=with_srm(CLEAN_SRM_P + 0.01)), "stats", "stats_mismatch")
+    assert r.detail == "srm_p_value: platform 0.774177, recomputed 0.764177"
+
+
+def test_an_srm_the_platform_does_not_report_is_not_judged():
+    ledger = clean_ledger(control=250, treatment=150)  # a split no fair 50/50 draw gives (p below 0.000001)
+    r = result(evaluate_hops(ledger, with_inference(ledger, SKEWED_INFERENCE)), "stats")
+    assert r.status == "PASS" and "SRM" not in r.detail
+
+
+def test_an_empty_arm_leaves_the_lift_undefined():
+    ledger = clean_ledger(control=400, treatment=0)
+    r = assert_skip_with_cause(evaluate_hops(ledger, clean_observation(ledger)), "stats", "stats_undefined")
+    assert "control 400/80, treatment 0/0" in r.detail
+    assert r.fix == CAUSES["stats_undefined"].fix
+
+
+def test_stats_wait_for_the_counts_to_be_right():
+    variants = dict(computation("results").variants)
+    variants["control"] = VariantStats(203, 40, 40)
+    results = evaluate(results=dataclasses.replace(computation("results"), variants=variants))
+    assert_fail(results, "attribution", "counts_mismatch")
+    assert_blocked(results, ("stats",), "attribution")
+
+
+def test_stats_below_the_floor_are_blocked_by_attribution():
+    ledger = clean_ledger(control=40, treatment=360)
+    assert_blocked(evaluate_hops(ledger, clean_observation(ledger)), ("stats",), "attribution")
+
+
 # ---- dependencies and guarantees ------------------------------------------------------------
 
 
 def test_dependents_are_skipped_never_passed():
     results = evaluate(events=WarehouseEvents(511, ("$flag_exposure",)))
     assert_fail(results, "metric-name", "event_name_absent")
-    assert_blocked(results, ("attribution",), "metric-name")
+    assert_blocked(results, ("attribution", "stats"), "metric-name")
     assert result(results, "compute").status == "PASS"  # hop 7 does not depend on hop 6
 
 
@@ -504,7 +604,7 @@ def test_two_blockers_are_both_named():
         events=WarehouseEvents(511, ("$flag_exposure",)),
         results=dataclasses.replace(computation("results"), as_of=None),
     )
-    assert_blocked(results, ("attribution",), "metric-name and compute")
+    assert_blocked(results, ("attribution", "stats"), "metric-name and compute")
 
 
 def test_diagnose_never_reads_fault_ids():

@@ -8,4 +8,5 @@ scenario known-lift   N=400   control 20% / treatment 35%
  PASS metric-name   calc_done present
  PASS compute       as_of advanced in 4.1 s
  PASS attribution   control 203/41, treatment 197/69: matches ledger
-result: PASS (8/8)   38 s   exit 0
+ PASS stats         lift +73.4% (+15.5% to +131.3%, excludes zero), chance to win 99.4%: matches the recomputation
+result: PASS (9/9)   38 s   exit 0

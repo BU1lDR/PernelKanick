@@ -9,7 +9,7 @@ from __future__ import annotations
 from expcheck.api import ExperimentExposures, ExperimentResults, Metric, Option, WarehouseConnection, WarehouseEvents
 from expcheck.ledger import Ledger, build_ledger
 from expcheck.scenario import CanaryResult, EvalResult, Observation, expected_events
-from tests.unit.fakes import NAMES, T0, T1
+from tests.unit.fakes import CLEAN_INFERENCE, NAMES, T0, T1
 
 
 def clean_ledger(control: int = 203, treatment: int = 197, control_rate: float = 0.20, treatment_rate: float = 0.35) -> Ledger:
@@ -35,7 +35,7 @@ def clean_observation(ledger: Ledger | None = None) -> Observation:
         events=WarehouseEvents(expected_events(ledger, canary), NAMES),
         results_refresh_status=202,
         exposures_refresh_status=202,
-        results=ExperimentResults(T1, T0, None, False, dict(arms), 0.9, None),
+        results=ExperimentResults(T1, T0, None, False, dict(arms), None, CLEAN_INFERENCE),  # the default ledger only; other ledgers pass their own
         exposures=ExperimentExposures(T1, T0, None, False, 0, {arm: v.n for arm, v in arms.items()}),
         compute_seconds=4.1,
     )

@@ -48,7 +48,7 @@ def test_render_table_of_the_f1_fault_matches_golden():
     ledger = clean_ledger()
     obs = replace(clean_observation(ledger), metric=Metric(7, "expcheck_ab12cd34_metric", "Calc_Done"))
     results = evaluate_hops(ledger, obs)
-    assert [r.status for r in results] == ["PASS"] * 5 + ["FAIL", "PASS", "SKIP"]
+    assert [r.status for r in results] == ["PASS"] * 5 + ["FAIL", "PASS", "SKIP", "SKIP"]
     failing = report_of(results, scenario={**SCENARIO, "inject": ["F1"]})
     assert render_table(failing) + "\n" == golden("fail_f1.txt")
 

@@ -27,12 +27,16 @@ from expcheck.api import (
     WarehouseConnection,
     WarehouseEvents,
 )
-from expcheck.stats import VariantStats
+from expcheck.stats import Inference, VariantStats
 from tests.unit.fake_session import ENV_KEY, VERSION
 
 T0 = datetime(2026, 11, 26, 6, 0, 0, tzinfo=timezone.utc)
 T1 = T0 + timedelta(seconds=4)
 NAMES = ("$flag_exposure", "calc_done", "expcheck_canary")
+# What the platform shows for control 203/41 against treatment 197/69. Computed by hand with math only (not by expcheck.stats),
+# so a test that compares the two has an independent referee.
+CLEAN_INFERENCE = Inference(0.7341834839668193, 0.15511442695765298, 1.3132525409759856, 0.9935220065587798)
+CLEAN_SRM_P = 0.7641771556220948  # the split 203 / 197 against 50 / 50
 
 
 def pending_results() -> ExperimentResults:
@@ -41,7 +45,7 @@ def pending_results() -> ExperimentResults:
 
 def done_results() -> ExperimentResults:
     arms = {"control": VariantStats(203, 41, 41), "treatment": VariantStats(197, 69, 69)}
-    return ExperimentResults(T1, T0, None, False, arms, 0.9, None)
+    return ExperimentResults(T1, T0, None, False, arms, None, CLEAN_INFERENCE)  # no SRM: the platform reports none for these experiments
 
 
 def pending_exposures() -> ExperimentExposures:

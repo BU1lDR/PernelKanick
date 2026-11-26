@@ -11,4 +11,5 @@ scenario known-lift   N=400   control 20% / treatment 35%   inject F1
                     (docs: run-an-experiment, troubleshooting item 6)
  PASS compute       as_of advanced in 4.1 s
  SKIP attribution   blocked by metric-name
-result: FAIL (6/8 passed, 1 failed, 1 skipped)   38 s   exit 1
+ SKIP stats         blocked by metric-name
+result: FAIL (6/9 passed, 1 failed, 2 skipped)   38 s   exit 1

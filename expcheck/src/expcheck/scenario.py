@@ -37,6 +37,7 @@ from expcheck.safety import check_write_target, redact
 EVENT = "calc_done"
 CANARY_EVENT = "expcheck_canary"
 OPTION = "treatment"  # option key and value; the control arm is always keyed "control"
+OPTION_SHARE = 50  # percent of the identities the experiment gives the option; control keeps the rest
 INVALID_KEY = "expcheck_invalid_key"  # fault F3: belongs to no environment
 MISMATCH_WAIT_S = 65  # the platform caches warehouse event counters for 60 s
 THROTTLE_WAIT_S = 330  # a results refresh is throttled to once per 5 minutes
@@ -300,7 +301,7 @@ class _Run:
         self.feature_name = feature.name
         option = api.add_option(project.id, feature.id, None if "F7" in self.faults else OPTION, OPTION)
         metric = api.create_metric(env.api_key, f"{name}_metric", EVENT.title() if "F1" in self.faults else EVENT)
-        experiment = api.create_experiment(env.api_key, f"{name}_exp", feature.id, metric.id, {option.id: 50})
+        experiment = api.create_experiment(env.api_key, f"{name}_exp", feature.id, metric.id, {option.id: OPTION_SHARE})
         self.experiment_id = experiment.id
         if "F4" not in self.faults:
             api.start_experiment(env.api_key, experiment.id)

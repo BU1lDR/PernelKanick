@@ -8,17 +8,19 @@ The functions never see which fault was injected: the verdict has to come from t
 from __future__ import annotations
 
 import difflib
+import math
 from collections import Counter
 from dataclasses import dataclass
 from typing import Callable, Iterable
 
 from expcheck.api import CONTROL
 from expcheck.ledger import CANARY_EVENTS, Ledger
-from expcheck.scenario import CANARY_EVENT, Observation, advanced, expected_events
-from expcheck.stats import VariantStats, meets_floor
+from expcheck.scenario import CANARY_EVENT, OPTION, OPTION_SHARE, Observation, advanced, expected_events
+from expcheck.stats import VariantStats, compare_to_control, interval_spans_zero, meets_floor, srm_p_value
 
-HOPS = ("instance", "warehouse", "setup", "evaluation", "transport", "metric-name", "compute", "attribution")
-DEPENDS_ON = {2: (1,), 3: (2,), 4: (3,), 5: (4,), 6: (5,), 7: (3,), 8: (6, 7)}
+HOPS = ("instance", "warehouse", "setup", "evaluation", "transport", "metric-name", "compute", "attribution", "stats")
+DEPENDS_ON = {2: (1,), 3: (2,), 4: (3,), 5: (4,), 6: (5,), 7: (3,), 8: (6, 7), 9: (8,)}
+STATS_TOLERANCE = 1e-6  # the platform's payload keeps full double precision, so a true match agrees far closer than this
 
 
 @dataclass(frozen=True)
@@ -59,7 +61,7 @@ CAUSES: dict[str, Cause] = {
         Cause("events_url_unreachable", 5, (), "The events endpoint did not answer or answered an error. A self-hosted events URL ends in /api/ (the SDK adds v1/events) and the warehouse must be 'Flagsmith database'."),
         Cause("events_rejected", 5, (7,), "The server took the request but dropped the event, for the reason shown. The SDK never reads that reply, so such events vanish without a log. Check the name length, the 10 day timestamp window and the field sizes."),
         Cause("events_missing", 5, (5,), f"Fewer events arrived than were sent. Call flush_events() and close() before the process exits and turn on the SDK's debug logging ({_DEBUG}) to see failed sends."),
-        Cause("events_duplicated", 5, (), "More events arrived than were sent. Something else writes to this environment, or the run was repeated against it."),
+        Cause("events_duplicated", 5, (), "More events arrived than were sent. A common cause is a retry: the SDK waits 3 s for a reply, and if a slow server stored the batch after that, the SDK sends it again (look for 'Read timed out' in its debug log). Otherwise something else writes to this environment, or the run was repeated against it."),
         Cause("event_name_case", 6, (6,), "Event names must match exactly, case included. Rename the metric's event or the tracked event so both read the same."),
         Cause("event_name_near_miss", 6, (6,), "The tracked event is spelled differently from the metric's event. Names must match exactly: fix one of them."),
         Cause("event_name_absent", 6, (6,), "No event with the metric's name reached the warehouse. Track it with exactly that name, for an identity that was exposed."),
@@ -70,6 +72,8 @@ CAUSES: dict[str, Cause] = {
         Cause("counts_mismatch", 8, (), "The platform counted differently from what was sent. Check the SDK's debug log for failed sends and that every identity kept one variant; if it repeats, report it with the --json output."),
         Cause("identities_excluded", 8, (), "The platform left identities out because they saw more than one variant. Keep one stable identifier per visitor and do not change the variations while the experiment runs."),
         Cause("below_floor", 8, (), "The platform shows no numbers until every arm has 50 identities and 5 conversions. Run again with a larger --n or higher rates."),
+        Cause("stats_mismatch", 9, (), "The platform's lift, interval or chance to win differ from the recomputation of its own counts. Do not trust the dashboard's reading of this experiment; report it with the --json output and the server version."),
+        Cause("stats_undefined", 9, (), "The lift needs 2 identities in each arm and a control that converted. Run again with a larger --n or higher rates."),
     )
 }
 
@@ -272,6 +276,37 @@ def _attribution(ledger: Ledger | None, obs: Observation) -> HopResult:
     return _pass(8, ", ".join(f"{a} {expected[a].n}/{_count(expected[a].sum)}" for a in _ordered(expected)) + ": matches ledger")
 
 
+def _statistics(ledger: Ledger | None, obs: Observation) -> HopResult:
+    """Recompute the dashboard's lift, interval and chance to win from the counts the ledger proved right (hop 8)."""
+    results = obs.results
+    if ledger is None or results is None:
+        return _unobserved(9, obs)
+    arms, zero = ledger.per_arm(), VariantStats(0, 0, 0)
+    control, treatment = arms.get(CONTROL, zero), arms.get(OPTION, zero)
+    want = compare_to_control(control, treatment)
+    if want is None:
+        return _skip(
+            9,
+            f"the lift is undefined for control {control.n}/{_count(control.sum)}, treatment {treatment.n}/{_count(treatment.sum)}: "
+            "it needs 2 identities in each arm and a control that converted",
+            "stats_undefined",
+        )
+    got = results.inference
+    if got is None:
+        return _fail(9, "stats_mismatch", "the platform reported no statistics although both arms are over the floors")
+    pairs = [("lift", got.lift, want.lift), ("ci_low", got.ci_low, want.ci_low), ("ci_high", got.ci_high, want.ci_high)]
+    pairs.append(("chance_to_win", got.chance_to_win, want.chance_to_win))
+    reported = results.srm_p_value  # null for experiments set up the documented way: only a value the platform gives is checked
+    if reported is not None:
+        pairs.append(("srm_p_value", reported, srm_p_value([control.n, treatment.n], [100 - OPTION_SHARE, OPTION_SHARE])))
+    wrong = [f"{name}: platform {theirs:.6g}, recomputed {ours:.6g}" for name, theirs, ours in pairs if not math.isclose(theirs, ours, rel_tol=STATS_TOLERANCE, abs_tol=STATS_TOLERANCE)]
+    if wrong:
+        return _fail(9, "stats_mismatch", "; ".join(wrong))
+    spans = "spans zero" if interval_spans_zero(want) else "excludes zero"
+    srm_note = f", SRM p {reported:.3g}" if reported is not None else ""
+    return _pass(9, f"lift {want.lift:+.1%} ({want.ci_low:+.1%} to {want.ci_high:+.1%}, {spans}), chance to win {want.chance_to_win:.1%}{srm_note}: matches the recomputation")
+
+
 _CHECKS: tuple[Callable[[Ledger | None, Observation], HopResult], ...] = (
     _instance,
     _warehouse,
@@ -281,6 +316,7 @@ _CHECKS: tuple[Callable[[Ledger | None, Observation], HopResult], ...] = (
     _metric_name,
     _compute,
     _attribution,
+    _statistics,
 )
 
 

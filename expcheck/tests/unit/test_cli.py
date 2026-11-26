@@ -196,7 +196,7 @@ def test_a_server_without_a_scheme_is_refused_before_any_call():
 def test_cli_clean_run_with_fakes_exits_0():
     rig = Rig()
     assert rig.main("run") == 0
-    assert rig.table[-1].startswith("result: PASS (8/8)") and rig.table[-1].endswith("exit 0")
+    assert rig.table[-1].startswith("result: PASS (9/9)") and rig.table[-1].endswith("exit 0")
     assert rig.table[0] == f"server http://localhost:8000   flagsmith {VERSION}"
     assert rig.table[1] == "scenario known-lift   N=400   control 20% / treatment 35%"
     assert rig.err.getvalue() == ""
@@ -213,7 +213,7 @@ def test_json_prints_only_json_on_stdout():
     rig = Rig()
     assert rig.main("run", "--json") == 0
     data = json.loads(rig.out.getvalue())
-    assert data["version"] == 1 and data["exit_code"] == 0 and data["summary"] == {"passed": 8, "failed": 0, "skipped": 0}
+    assert data["version"] == 1 and data["exit_code"] == 0 and data["summary"] == {"passed": 9, "failed": 0, "skipped": 0}
     assert data["scenario"] == {"name": "known-lift", "n": 400, "control_rate": 0.2, "treatment_rate": 0.35, "inject": []}
     assert data["flagsmith_version"] == VERSION and data["rest_calls"] == rig.api.calls and data["events_sent"] == 511
     assert data["duration_s"] == 0.0 and TOKEN not in rig.out.getvalue()
@@ -506,11 +506,12 @@ def test_a_cleanup_failure_during_the_selftest_is_a_warning_that_names_the_organ
     assert "warning: cleanup failed" in out and name in out and "RuntimeError: nope" in out
 
 
-def test_python_dash_m_expcheck_runs():
+def test_python_dash_m_expcheck_runs(tmp_path):
+    # a scratch cwd: a ./.expcheck.env in the working folder would hand `run` a token and start a live run
     env = {**os.environ, "PYTHONPATH": str(SRC)}
-    done = subprocess.run([sys.executable, "-m", "expcheck", "run", "--help"], capture_output=True, text=True, env=env, timeout=60)
+    done = subprocess.run([sys.executable, "-m", "expcheck", "run", "--help"], capture_output=True, text=True, env=env, timeout=60, cwd=tmp_path)
     assert done.returncode == 0 and "--allow-remote" in done.stdout and "EXPCHECK_TOKEN" in done.stdout
     assert "--inject SPEC" in done.stdout and "--compose-file PATH" in done.stdout
     assert "EXPCHECK_COMPOSE_FILE default for --compose-file" in done.stdout  # the environment section lists it too
-    missing = subprocess.run([sys.executable, "-m", "expcheck", "run"], capture_output=True, text=True, env={**env, "EXPCHECK_TOKEN": ""}, timeout=60)
+    missing = subprocess.run([sys.executable, "-m", "expcheck", "run"], capture_output=True, text=True, env={**env, "EXPCHECK_TOKEN": ""}, timeout=60, cwd=tmp_path)
     assert missing.returncode == 2 and "EXPCHECK_TOKEN" in missing.stderr
