@@ -55,6 +55,64 @@ def test_parse_inputs_rejects():
     assert out is None and err
 
 
+# ---- Task 2: bot filter and visitor id ----
+
+CHROME = ("Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) "
+          "Chrome/120.0.0.0 Mobile Safari/537.36")
+BROWSERS = [
+    CHROME,
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_1 like Mac OS X) AppleWebKit/605.1.15 "
+    "(KHTML, like Gecko) Version/17.1 Mobile/15E148 Safari/604.1",
+    "Mozilla/5.0 (Linux; Android 13; SM-S918B Build/TP1A.220624.014; wv) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Version/4.0 Chrome/120.0.6099.144 Mobile Safari/537.36 Instagram 310.0.0.37.109 "
+    "Android (33/13; 480dpi; 1080x2340; samsung; SM-S918B; dm3q; qcom; en_US; 543851903)",
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) "
+    "Mobile/21B74 [FBAN/FBIOS;FBAV/440.0.0.31.108;FBBV/553120000;FBDV/iPhone14,5;FBMD/iPhone;"
+    "FBSN/iOS;FBSV/17.1;FBSS/3;FBID/phone;FBLC/en_US;FBOP/5]",
+    "Mozilla/5.0 (Linux; Android 12; CUBOT_X50) AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/119.0.0.0 Mobile Safari/537.36",
+]
+BOTS = [
+    "WhatsApp/2.23.20.0 A",
+    "TelegramBot (like TwitterBot)",
+    "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)",
+    "Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)",
+    "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)",
+    "Twitterbot/1.0",
+    "LinkedInBot/1.0 (compatible; Mozilla/5.0; Apache-HttpClient +http://www.linkedin.com)",
+    "Mozilla/5.0+(compatible; UptimeRobot/2.0; http://www.uptimerobot.com/)",
+    "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+    "Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)",
+    "curl/8.4.0",
+    "python-requests/2.31.0",
+]
+
+
+def test_is_bot_browsers_pass():
+    for ua in BROWSERS:
+        assert m.is_bot(ua, "GET") is False, ua
+
+
+def test_is_bot_filtered():
+    for ua in BOTS:
+        assert m.is_bot(ua, "GET") is True, ua
+
+
+def test_is_bot_empty_and_head():
+    assert m.is_bot(None, "GET") is True
+    assert m.is_bot("", "GET") is True
+    assert m.is_bot(CHROME, "HEAD") is True
+
+
+def test_get_vid():
+    import uuid
+    good = str(uuid.uuid4())
+    assert m.get_vid(good) == (good, False)
+    for bad in (None, "", "../../x", "a" * 5000, str(uuid.uuid1())):
+        vid, is_new = m.get_vid(bad)
+        assert is_new is True and uuid.UUID(vid).version == 4 and vid != bad, bad
+
+
 if __name__ == "__main__":
     failed = 0
     for name, fn in [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]:

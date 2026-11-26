@@ -1,6 +1,7 @@
 """Loan Reality Check: one page, one A/B test (flag `loan_prefill`, event `first_calculation`)."""
 import math
 import re
+import uuid
 from collections.abc import Mapping
 
 # ---------------------------------------------------------------- loan model
@@ -74,3 +75,29 @@ def parse_inputs(form: Mapping[str, str]) -> tuple[dict | None, str | None]:
             return None, f"{label}: enter a {'whole ' if whole else ''}number from {fmt(low)} to {fmt(high)}."
         values[name] = int(number) if whole else number
     return values, None
+
+# ------------------------------------------------- bot filter, visitor id
+
+# Lowercase substrings of crawler / link-preview / monitor user agents. A bare "bot"
+# is NOT here on purpose: it would drop phones such as CUBOT.
+BOT_TOKENS = ("bot/", "bot;", "bot ", "bot-", "spider", "crawler", "slurp", "whatsapp",
+              "facebookexternalhit", "headless", "curl", "wget", "python", "http-client")
+
+
+def is_bot(user_agent: str | None, method: str) -> bool:
+    """True for link previews, crawlers, monitors, HEAD requests and empty user agents."""
+    if not user_agent or method.upper() == "HEAD":
+        return True
+    ua = user_agent.lower()
+    return any(token in ua for token in BOT_TOKENS)
+
+
+def get_vid(cookie_value: str | None) -> tuple[str, bool]:
+    """(vid, is_new): keeps a canonical uuid4 cookie value, anything else gets a fresh uuid4."""
+    try:
+        parsed = uuid.UUID(cookie_value)
+        if parsed.version == 4 and str(parsed) == cookie_value:
+            return cookie_value, False
+    except (ValueError, AttributeError, TypeError):
+        pass
+    return str(uuid.uuid4()), True
