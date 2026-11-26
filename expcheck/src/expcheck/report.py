@@ -12,7 +12,9 @@ from dataclasses import dataclass, field
 from typing import Any, Sequence
 
 from expcheck.api import TESTED_SERVER_VERSION
-from expcheck.diagnose import HopResult
+from expcheck.compose import restore_hint
+from expcheck.diagnose import HOPS, HopResult
+from expcheck.faults import FAULTS, SelfTest
 from expcheck.safety import redact
 
 JSON_VERSION = 1
@@ -109,6 +111,10 @@ def _scrub(value: Any, secrets: Sequence[str]) -> Any:
     return value
 
 
+def _hop_dict(r: HopResult) -> dict:
+    return {"hop": r.hop, "name": r.name, "status": r.status, "detail": r.detail, "cause": r.cause, "fix": r.fix, "docs_items": list(r.docs_items)}
+
+
 def render_json(report: Report) -> str:
     passed, failed, skipped = _counts(report.results)
     data = {
@@ -116,10 +122,7 @@ def render_json(report: Report) -> str:
         "server": report.server,
         "flagsmith_version": report.server_version,
         "scenario": report.scenario,
-        "results": [
-            {"hop": r.hop, "name": r.name, "status": r.status, "detail": r.detail, "cause": r.cause, "fix": r.fix, "docs_items": list(r.docs_items)}
-            for r in report.results
-        ],
+        "results": [_hop_dict(r) for r in report.results],
         "summary": {"passed": passed, "failed": failed, "skipped": skipped},
         "exit_code": exit_code(report.results, report.allow_skip),
         "duration_s": round(report.duration_s, 1),
@@ -127,3 +130,86 @@ def render_json(report: Report) -> str:
         "events_sent": report.events_sent,
     }
     return json.dumps(_scrub(data, report.secrets), indent=2)
+
+
+# ---- the self-test ---------------------------------------------------------------------------------
+
+
+def selftest_exit_code(st: SelfTest, allow_skip: bool = False) -> int:
+    """1 when a fault was missed or the control failed, 2 when something could not be judged or restored, else 0."""
+    if st.aborted:
+        return 1 if any(r.status == "FAIL" for r in st.control) else 2
+    statuses = [o.status for o in st.outcomes.values()]
+    if "MISSED" in statuses:
+        return 1  # a miss is the finding: nothing else outranks it
+    if "ERROR" in statuses or st.restore_error:
+        return 2
+    return 2 if "SKIP" in statuses and not (allow_skip or st.allow_skip) else 0
+
+
+def _selftest_counts(st: SelfTest) -> dict[str, int]:
+    statuses = [o.status for o in st.outcomes.values()]
+    return {"caught": statuses.count("caught"), "missed": statuses.count("MISSED"), "errors": statuses.count("ERROR"), "skipped": statuses.count("SKIP")}
+
+
+def render_selftest(st: SelfTest) -> str:
+    say = lambda text: redact(text, st.secrets)  # noqa: E731
+    s = st.scenario
+    lines = [
+        f"server {say(st.server)}   flagsmith {say(_version(st.server_version))}",
+        f"self-test   N={s['n']}   control {s['control_rate'] * 100:g}% / treatment {s['treatment_rate'] * 100:g}%",
+    ]
+    passed, failed, skipped = _counts(st.control)
+    verdict = "FAIL" if failed else "SKIP" if skipped else "PASS"
+    lines.append(f" control  {verdict}  {passed}/{len(st.control)} hops passed")
+    for r in st.control:
+        if r.status != "PASS":
+            lines += _hop_lines(r, say)
+    for fid, o in st.outcomes.items():
+        f = FAULTS[fid]
+        lines.append(f" {fid:<3} {o.status:<6} hop {f.hop} {HOPS[f.hop - 1]:<{NAME_WIDTH}}  {f.cause}")
+        for text in (f.title, o.note):
+            lines += ["      " + part for part in textwrap.wrap(say(text), WRAP - 6, break_long_words=False, break_on_hyphens=False)]
+    if st.aborted:
+        lines += _wrap(f"aborted: {say(st.aborted)}")
+    if st.restore_error:
+        lines += [say(line) for line in restore_hint(st.restore_error, st.compose_file)]
+    lines += [say(w) for w in st.warnings]
+    c = _selftest_counts(st)
+    if st.aborted:
+        said = "aborted"
+    else:
+        said = ", ".join([f"caught {c['caught']}/{len(FAULTS)}"] + [f"{word} {c[key]}" for word, key in (("missed", "missed"), ("errors", "errors"), ("skipped", "skipped")) if c[key]])
+    lines.append(f"result: {said}   {st.duration_s:.0f} s   exit {selftest_exit_code(st)}")
+    return "\n".join(lines).encode("ascii", "replace").decode("ascii")
+
+
+def render_selftest_json(st: SelfTest) -> str:
+    data = {
+        "version": JSON_VERSION,
+        "server": st.server,
+        "flagsmith_version": st.server_version,
+        "scenario": st.scenario,
+        "control": [_hop_dict(r) for r in st.control],
+        "faults": [
+            {
+                "id": fid,
+                "title": FAULTS[fid].title,
+                "status": o.status,
+                "hop": FAULTS[fid].hop,
+                "cause": FAULTS[fid].cause,
+                "note": o.note,
+                "results": [_hop_dict(r) for r in o.results],
+            }
+            for fid, o in st.outcomes.items()
+        ],
+        "summary": _selftest_counts(st),
+        "exit_code": selftest_exit_code(st),
+        "aborted": st.aborted,
+        "restore_error": st.restore_error,
+        "warnings": list(st.warnings),
+        "rest_calls": st.rest_calls,
+        "events_sent": st.events_sent,
+        "duration_s": round(st.duration_s, 1),
+    }
+    return json.dumps(_scrub(data, st.secrets), indent=2)

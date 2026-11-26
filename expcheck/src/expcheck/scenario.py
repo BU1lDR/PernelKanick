@@ -30,15 +30,20 @@ from expcheck.api import (
     ExperimentExposures,
     ExperimentResults,
 )
+from expcheck.compose import TASK_PROCESSOR, ComposeControl, NotRunning
 from expcheck.ledger import CANARY_EVENTS, Ledger, build_ledger
 from expcheck.safety import check_write_target, redact
 
 EVENT = "calc_done"
 CANARY_EVENT = "expcheck_canary"
 OPTION = "treatment"  # option key and value; the control arm is always keyed "control"
+INVALID_KEY = "expcheck_invalid_key"  # fault F3: belongs to no environment
 MISMATCH_WAIT_S = 65  # the platform caches warehouse event counters for 60 s
 THROTTLE_WAIT_S = 330  # a results refresh is throttled to once per 5 minutes
 POLL_INTERVAL_S = 1.0
+BACKDATE_MS = 300_000  # fault F6: conversions dated 5 minutes ago, before the first exposure
+OLD_EVENT_MS = 11 * 24 * 3600 * 1000  # fault F10: ingest rejects events older than 10 days
+INGEST_BATCH = 100
 
 
 @dataclass(frozen=True)
@@ -96,6 +101,7 @@ class Observation:
     cleaned_up: bool = False
     cleanup_error: str | None = None
     fatal_error: str | None = None
+    restore_error: str | None = None  # fault F8: the task processor did not start again
     adapter_mismatch: AdapterMismatch | None = None  # set when fatal_error came from the REST adapter
     rest_calls: int = 0
     elapsed_s: float = 0.0
@@ -129,31 +135,48 @@ def expected_events(ledger: Ledger, canary: CanaryResult | None) -> int:
     return ledger.expected_event_total() + (CANARY_EVENTS if canary is not None and canary.accepted else 0)
 
 
-def send_canary(events_url: str, env_key: str, run_id: str, session=None, timeout: float = 10.0) -> CanaryResult:
+def _sdk_version() -> str:
+    try:
+        return importlib.metadata.version("flagsmith")
+    except importlib.metadata.PackageNotFoundError:
+        return "unknown"
+
+
+def _event(name: str, identifier: str, timestamp_ms: int) -> dict:
+    """One event in the shape the Python SDK posts."""
+    return {
+        "event": name,
+        "feature_name": None,
+        "identifier": identifier,
+        "value": None,
+        "traits": None,
+        "metadata": {"sdk_version": _sdk_version()},
+        "timestamp": timestamp_ms,
+    }
+
+
+def send_canary(events_url: str, env_key: str, run_id: str, session=None, timeout: float = 10.0, invalid: bool = False) -> CanaryResult:
     """POST one valid, uniquely named event straight to the ingest route and read the reply.
 
     The SDK never reads that reply, so this is the only place a rejection becomes visible. Never raises.
+    `invalid` (fault F10) adds two events the server must reject: one too old, one with a name over 256 characters.
     """
-    try:
-        version = importlib.metadata.version("flagsmith")
-    except importlib.metadata.PackageNotFoundError:
-        version = "unknown"
-    event = {
-        "event": CANARY_EVENT,
-        "feature_name": None,
-        "identifier": f"expcheck_{run_id}_canary",
-        "value": None,
-        "traits": None,
-        "metadata": {"sdk_version": version},
-        "timestamp": int(time.time() * 1000),
-    }
+    now, who = int(time.time() * 1000), f"expcheck_{run_id}_canary"
+    batch = [_event(CANARY_EVENT, who, now)]
+    if invalid:
+        batch += [_event(CANARY_EVENT, who, now - OLD_EVENT_MS), _event("x" * 300, who, now)]
+    return post_events(events_url, env_key, batch, session, timeout)
+
+
+def post_events(events_url: str, env_key: str, events: list[dict], session=None, timeout: float = 10.0) -> CanaryResult:
+    """POST a batch straight to the ingest route and parse the reply the SDK never reads. Never raises."""
     headers = {
         "X-Environment-Key": env_key,
-        "Flagsmith-SDK-User-Agent": f"flagsmith-python-sdk/{version}",
+        "Flagsmith-SDK-User-Agent": f"flagsmith-python-sdk/{_sdk_version()}",
         "Content-Type": "application/json; charset=utf-8",
     }
     try:
-        resp = (session or requests).request("POST", events_url.rstrip("/") + "/v1/events", headers=headers, json={"events": [event]}, timeout=timeout)
+        resp = (session or requests).request("POST", events_url.rstrip("/") + "/v1/events", headers=headers, json={"events": events}, timeout=timeout)
     except requests.RequestException as exc:  # its text embeds the URL: keep the class name only
         return CanaryResult(None, None, (), type(exc).__name__)
     try:
@@ -170,6 +193,23 @@ def send_canary(events_url: str, env_key: str, run_id: str, session=None, timeou
     elif resp.status_code >= 400:
         texts = [str(data.get("detail") or resp.text or f"HTTP {resp.status_code}")]
     return CanaryResult(resp.status_code, accepted, tuple(redact(t, [env_key])[:200] for t in texts), None)
+
+
+def refused(canary: CanaryResult | None) -> bool:
+    """The ingest route said no (or did not answer): the counters cannot change that verdict."""
+    return canary is not None and (canary.status is None or canary.status >= 400)
+
+
+def count_events_sent(obs: Observation) -> int:
+    """Everything the run pushed at the platform: exposures, conversions and the canary."""
+    return obs.exposures_sent + obs.conversions_sent + (CANARY_EVENTS if obs.canary is not None else 0)
+
+
+def cleanup_warning(obs: Observation) -> str | None:
+    """What a failed cleanup leaves behind: an organisation the user has to delete by hand."""
+    if not obs.cleanup_error:
+        return None
+    return f"warning: cleanup failed ({obs.cleanup_error}). Delete the organisation {obs.project_name} by hand."
 
 
 def _http_status(exc: BaseException) -> int | None:
@@ -191,8 +231,12 @@ def settled(c) -> bool:
 
 
 class _Run:
-    def __init__(self, api: FlagsmithApi, cfg: ScenarioConfig, sdk_factory: SdkFactory, sleep, clock, canary) -> None:
+    def __init__(self, api: FlagsmithApi, cfg: ScenarioConfig, sdk_factory: SdkFactory, sleep, clock, canary, compose=None, ingest=None) -> None:
         self.api, self.cfg, self.sdk_factory, self.sleep, self.clock, self.canary = api, cfg, sdk_factory, sleep, clock, canary
+        self.compose: ComposeControl | None = compose
+        self.ingest = ingest or post_events
+        self.faults = frozenset(cfg.inject)
+        self.stopped = False  # fault F8: the task processor is down and must be started again
         self.obs = Observation()
         self.run_id = new_run_id()
         self.name = f"expcheck_{self.run_id}"
@@ -242,17 +286,24 @@ class _Run:
         env = api.create_environment(project.id, name)
         self.env_key = env.api_key
         self.secrets.append(env.api_key)
-        conn = api.create_warehouse_connection(env.api_key)
-        if conn.status != "connected":
+        if "F9" in self.faults:  # no warehouse connection: read what the environment has instead of creating one
+            found = api.list_warehouse_connections(env.api_key)
+            conn = found[0] if found else None
+        else:
+            conn = api.create_warehouse_connection(env.api_key)
+        if conn is not None and conn.status != "connected":
             conn = api.test_warehouse_connection(env.api_key, conn.id)
         obs.connection = conn
+        if conn is None:
+            return False  # nothing is built on a missing warehouse
         feature = api.create_feature(project.id, f"{name}_flag")
         self.feature_name = feature.name
-        option = api.add_option(project.id, feature.id, OPTION, OPTION)
-        metric = api.create_metric(env.api_key, f"{name}_metric", EVENT)
+        option = api.add_option(project.id, feature.id, None if "F7" in self.faults else OPTION, OPTION)
+        metric = api.create_metric(env.api_key, f"{name}_metric", EVENT.title() if "F1" in self.faults else EVENT)
         experiment = api.create_experiment(env.api_key, f"{name}_exp", feature.id, metric.id, {option.id: 50})
         self.experiment_id = experiment.id
-        api.start_experiment(env.api_key, experiment.id)
+        if "F4" not in self.faults:
+            api.start_experiment(env.api_key, experiment.id)
         obs.options = api.get_feature(project.id, feature.id).options
         obs.metric = next((m for m in api.list_metrics(env.api_key) if m.id == metric.id), None)
         obs.experiment_status = api.get_experiment(env.api_key, experiment.id).status
@@ -270,9 +321,18 @@ class _Run:
         exposed = in_experiment and bool(getattr(flag, "enabled", False)) and variant is not None
         return EvalResult(variant if exposed else None, in_experiment)
 
+    def _post_backdated(self, events_url: str, key: str, identifiers: list[str]) -> None:
+        """Fault F6: the SDK cannot date an event, so conversions go straight to ingest, stamped before the first exposure."""
+        stamp = int(time.time() * 1000) - BACKDATE_MS
+        for start in range(0, len(identifiers), INGEST_BATCH):
+            batch = [_event(EVENT, who, stamp) for who in identifiers[start : start + INGEST_BATCH]]
+            self.ingest(events_url, key, batch)  # the reply is not judged here: hop 5 compares counts
+
     def _send(self) -> None:
-        obs, cfg = self.obs, self.cfg
-        sdk = self.sdk_factory(self.env_key, cfg.server.rstrip("/") + "/api/v1/", cfg.events_url)
+        obs, cfg, faults = self.obs, self.cfg, self.faults
+        events_url = cfg.server.rstrip("/") + "/nope/" if "F2" in faults else cfg.events_url  # F2: nobody listens there
+        key = INVALID_KEY if "F3" in faults else self.env_key  # F3: the app holds a key that belongs to no environment
+        sdk = self.sdk_factory(key, cfg.server.rstrip("/") + "/api/v1/", events_url)
         try:
             arms: dict[str, str] = {}
             for index in range(cfg.n):
@@ -285,10 +345,13 @@ class _Run:
             self.ledger = build_ledger(arms, {CONTROL: cfg.control_rate, OPTION: cfg.treatment_rate}, EVENT)
             obs.exposures_sent = len(self.ledger.records)
             converters = self.ledger.identifiers_to_convert()
-            for identifier in converters:
-                sdk.track_event(EVENT, identifier=identifier)
+            if "F6" in faults:
+                self._post_backdated(events_url, key, converters)
+            else:
+                for identifier in converters:
+                    sdk.track_event(EVENT, identifier=f"{identifier}_alt" if "F5" in faults else identifier)  # F5: another identity
             obs.conversions_sent = len(converters)
-            obs.canary = self.canary(cfg.events_url, self.env_key, self.run_id)
+            obs.canary = self.canary(events_url, key, self.run_id, **({"invalid": True} if "F10" in faults else {}))
             sdk.flush_events()
         finally:
             try:
@@ -299,12 +362,21 @@ class _Run:
     def _read_events(self) -> None:
         obs, api = self.obs, self.api
         obs.events = api.get_warehouse_events(self.env_key)
+        if refused(obs.canary):
+            return  # the diagnosis goes by the canary's status, so a 60 s cache cannot change its answer
         if obs.events is None or obs.events.total != expected_events(self.ledger, obs.canary):
             self.sleep(MISMATCH_WAIT_S)
             obs.events_retry = api.get_warehouse_events(self.env_key, include_names=False)
 
     def _compute(self) -> None:
         obs, api, key, exp_id = self.obs, self.api, self.env_key, self.experiment_id
+        if "F8" in self.faults:
+            self.stopped = True  # set first: a stop that fails halfway must still be undone
+            try:
+                self.compose.stop(TASK_PROCESSOR)
+            except NotRunning:
+                self.stopped = False  # it was never ours to stop
+                raise
         obs.results_refresh_status = api.refresh_results(key, exp_id)
         obs.exposures_refresh_status = api.refresh_exposures(key, exp_id)
         if 429 in (obs.results_refresh_status, obs.exposures_refresh_status):
@@ -329,6 +401,11 @@ class _Run:
             obs.compute_seconds = self.clock() - start
 
     def _cleanup(self) -> None:
+        if self.stopped:  # first of all: the task processor is shared by every project on the instance
+            try:
+                self.compose.start(TASK_PROCESSOR)
+            except Exception as exc:
+                self.obs.restore_error = self._describe(exc)
         if self.cfg.keep or self.org is None:
             return
         try:
@@ -344,9 +421,16 @@ def run_scenario(
     sdk_factory: SdkFactory = default_sdk_factory,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
-    canary: Callable[[str, str, str], CanaryResult] = send_canary,
+    canary: Callable[..., CanaryResult] = send_canary,
+    compose: ComposeControl | None = None,
+    ingest: Callable[[str, str, list[dict]], CanaryResult] = post_events,
 ) -> tuple[Ledger | None, Observation]:
-    """Run the scenario and return (what was sent, what was observed). Raises SafetyError before any call."""
+    """Run the scenario and return (what was sent, what was observed). Raises SafetyError before any call.
+
+    `cfg.inject` plants faults (see faults.py). F8 needs `compose`; without it nothing is called and ValueError is raised.
+    """
     check_write_target(cfg.server, cfg.allow_remote)
     check_write_target(cfg.events_url, cfg.allow_remote)  # the SDK writes there too
-    return _Run(api, cfg, sdk_factory, sleep, clock, canary).go()
+    if "F8" in cfg.inject and compose is None:
+        raise ValueError("fault F8 stops the task processor, so it needs a compose control (--compose-file)")
+    return _Run(api, cfg, sdk_factory, sleep, clock, canary, compose, ingest).go()

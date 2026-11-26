@@ -100,6 +100,7 @@ class FakeApi:
         self.exposures_refresh = [202]
         self._options: list[Option] = []
         self._metric: Metric | None = None
+        self._connection: WarehouseConnection | None = None
 
     @property
     def calls(self) -> int:
@@ -132,7 +133,12 @@ class FakeApi:
 
     def create_warehouse_connection(self, env_key):
         self._hit("create_warehouse_connection", env_key)
-        return WarehouseConnection(4, "postgres", self.connection_status, "flagsmith_database")
+        self._connection = WarehouseConnection(4, "postgres", self.connection_status, "flagsmith_database")
+        return self._connection
+
+    def list_warehouse_connections(self, env_key):
+        self._hit("list_warehouse_connections", env_key)
+        return [self._connection] if self._connection else []
 
     def test_warehouse_connection(self, env_key, connection_id):
         self._hit("test_warehouse_connection", env_key, connection_id)
@@ -195,6 +201,28 @@ class FakeApi:
 
     def delete_organisation(self, org):
         self._hit("delete_organisation", org)
+
+
+class FakeCompose:
+    """Stands in for ComposeControl: records stop/start in `calls` and the shared trace."""
+
+    def __init__(self, trace: list[str] | None = None) -> None:
+        self.trace = trace if trace is not None else []
+        self.calls: list[tuple[str, str]] = []
+        self.fail_stop: BaseException | None = None
+        self.fail_start: BaseException | None = None
+
+    def stop(self, service: str) -> None:
+        self.trace.append(f"compose.stop({service})")
+        self.calls.append(("stop", service))
+        if self.fail_stop is not None:
+            raise self.fail_stop
+
+    def start(self, service: str) -> None:
+        self.trace.append(f"compose.start({service})")
+        self.calls.append(("start", service))
+        if self.fail_start is not None:
+            raise self.fail_start
 
 
 @dataclass

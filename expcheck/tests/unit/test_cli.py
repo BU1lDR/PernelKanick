@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -13,13 +14,15 @@ import pytest
 
 from expcheck.api import TESTED_SERVER_VERSION, AdapterMismatch
 from expcheck.cli import build_config, main, parse_args
+from expcheck.compose import TASK_PROCESSOR, ControlError
 from expcheck.scenario import CanaryResult
 from tests.unit.fake_session import ENV_KEY, VERSION
-from tests.unit.fakes import FakeApi, FakeClock, FakeSdk
+from tests.unit.fakes import FakeApi, FakeClock, FakeCompose, FakeSdk, pending_exposures, pending_results
 
 TOKEN = "tok-secret-123"
 SRC = Path(__file__).resolve().parents[2] / "src"
 GOOD_CANARY = CanaryResult(202, 1, (), None)
+FAULT_IDS = [f"F{i}" for i in range(1, 11)]
 
 
 class Rig:
@@ -34,15 +37,27 @@ class Rig:
         self.out, self.err = io.StringIO(), io.StringIO()
         self.env = {"EXPCHECK_TOKEN": TOKEN, **env}
         self.canary_result = GOOD_CANARY
+        self.compose = FakeCompose(self.trace)
+        self.compose_paths: list[str] = []
+        self.ingest_calls: list[list[dict]] = []
 
     def _api(self, *args, **kwargs):
         self.api_args.append((args, kwargs))
         return self.api
 
+    def _compose(self, path):
+        self.compose_paths.append(path)
+        return self.compose
+
+    def _ingest(self, events_url, env_key, events):
+        self.ingest_calls.append(list(events))
+        return CanaryResult(202, len(events), (), None)
+
     def main(self, *argv: str) -> int:
         return main(
             list(argv), api_factory=self._api, sdk_factory=lambda *a: self.sdk, sleep=self.clock.sleep, clock=self.clock,
-            canary=lambda *a: self.canary_result, env=self.env, out=self.out, err=self.err,
+            canary=lambda *a, **k: self.canary_result, compose_factory=self._compose, ingest=self._ingest,
+            env=self.env, out=self.out, err=self.err,
         )  # fmt: skip
 
     @property
@@ -61,7 +76,7 @@ def test_cli_defaults_match_stock_compose():
     cfg = config()
     assert (cfg.server, cfg.events_url, cfg.n) == ("http://localhost:8000", "http://localhost:8000/api/", 400)
     assert (cfg.control_rate, cfg.treatment_rate) == (0.2, 0.35)
-    assert (cfg.keep, cfg.allow_remote, cfg.compute_timeout_s, cfg.inject) == (False, (), 90.0, ())
+    assert (cfg.keep, cfg.allow_remote, cfg.compute_timeout_s, cfg.inject, cfg.compose_file) == (False, (), 90.0, (), None)
     assert cfg.token == "t"
 
 
@@ -294,9 +309,208 @@ def test_cleanup_failure_is_a_warning_and_keeps_the_verdict():
     assert err.startswith("warning: cleanup failed") and "RuntimeError: nope" in err and name in err
 
 
+# -- fault injection ---------------------------------------------------------------------------
+
+
+def compose_file(tmp_path) -> str:
+    path = tmp_path / "compose.yml"
+    path.write_text("services: {}\n")
+    return str(path)
+
+
+def test_inject_and_compose_file_reach_the_config():
+    cfg = config("--inject", "F1,F8", "--compose-file", r"D:\My Folder\compose.yml")
+    assert cfg.inject == ("F1", "F8") and cfg.compose_file == r"D:\My Folder\compose.yml"
+    assert config("--inject", " f3 ").inject == ("F3",)
+
+
+def test_the_compose_file_comes_from_the_environment_and_the_flag_wins():
+    assert config(EXPCHECK_COMPOSE_FILE="a.yml").compose_file == "a.yml"
+    assert config("--compose-file", "b.yml", EXPCHECK_COMPOSE_FILE="a.yml").compose_file == "b.yml"
+    assert config(EXPCHECK_COMPOSE_FILE="  ").compose_file is None
+
+
+def test_inject_all_is_the_selftest_not_a_fault_list():
+    assert config("--inject", "all").inject == ()
+
+
+@pytest.mark.parametrize("spec", ["F99", "F1,F99", "", "all,F1", "F1,,F2"])
+def test_an_unknown_fault_is_a_usage_error_that_lists_the_valid_ids(spec):
+    rig = Rig()
+    assert rig.main("run", "--inject", spec) == 2
+    assert all(fid in rig.err.getvalue() for fid in FAULT_IDS) and rig.api_args == [] and rig.out.getvalue() == ""
+
+
+def test_one_injected_fault_is_one_failing_run():
+    rig = Rig()
+    assert rig.main("run", "--inject", "F1") == 1
+    assert rig.table[1] == "scenario known-lift   N=400   control 20% / treatment 35%   inject F1"
+    assert " FAIL metric-name" in rig.out.getvalue() and rig.table[-1].endswith("exit 1")
+    assert len(rig.api.args_of("create_organisation")) == 1 and rig.compose.calls == []
+
+
+def test_faults_combine_in_one_run():
+    rig = Rig()
+    rig.main("run", "--inject", "F1,F5", "--json")
+    assert json.loads(rig.out.getvalue())["scenario"]["inject"] == ["F1", "F5"]
+    assert len(rig.api.args_of("create_organisation")) == 1
+
+
+def test_f8_needs_a_compose_file():
+    rig = Rig()
+    assert rig.main("run", "--inject", "F8") == 2
+    assert "--compose-file" in rig.err.getvalue() and rig.api.calls == 0 and rig.compose_paths == []
+
+
+def test_a_compose_file_that_does_not_exist_is_a_usage_error(tmp_path):
+    missing = str(tmp_path / "missing.yml")
+    for spec in ("F8", "all"):
+        rig = Rig()
+        assert rig.main("run", "--inject", spec, "--compose-file", missing) == 2
+        assert "missing.yml" in rig.err.getvalue() and rig.api.calls == 0 and rig.out.getvalue() == ""
+
+
+def test_f8_goes_through_the_compose_control(tmp_path):
+    rig = Rig()
+    rig.api.results, rig.api.exposures = [pending_results()], [pending_exposures()]
+    path = compose_file(tmp_path)
+    assert rig.main("run", "--inject", "F8", "--compose-file", path, "--timeout", "5") == 1
+    assert rig.compose_paths == [path] and rig.compose.calls == [("stop", TASK_PROCESSOR), ("start", TASK_PROCESSOR)]
+    assert " FAIL compute" in rig.out.getvalue() and rig.err.getvalue() == ""
+
+
+def test_the_compose_control_is_built_only_when_a_fault_needs_it(tmp_path):
+    rig = Rig()
+    rig.main("run", "--inject", "F1", "--compose-file", compose_file(tmp_path))
+    assert rig.compose_paths == []
+
+
+def test_a_task_processor_that_does_not_come_back_is_reported_with_the_fix(tmp_path):
+    rig = Rig()
+    rig.compose.fail_start = ControlError("docker is gone")
+    path = compose_file(tmp_path)
+    rig.main("run", "--inject", "F8", "--compose-file", path)
+    err = rig.err.getvalue()
+    assert "docker is gone" in err and f"start {TASK_PROCESSOR}" in err and path in err
+
+
+def test_inject_all_runs_the_control_and_every_fault_alone(tmp_path):
+    rig = Rig(EXPCHECK_COMPOSE_FILE=compose_file(tmp_path))
+    assert rig.main("run", "--inject", "all", "--timeout", "5") == 1  # the fakes cannot play every fault, so some are missed
+    assert len(rig.api.args_of("create_organisation")) == 11 and len(rig.api.args_of("delete_organisation")) == 11
+    assert rig.table[1] == "self-test   N=400   control 20% / treatment 35%"
+    assert len(re.findall(r"^ F\d+ ", rig.out.getvalue(), re.M)) == 10 and " caught " in rig.out.getvalue()
+    assert rig.compose.calls == [("stop", TASK_PROCESSOR), ("start", TASK_PROCESSOR)]
+    progress = rig.err.getvalue().splitlines()
+    assert progress[0].startswith("control") and len(progress) == 11
+
+
+def test_inject_all_json_keeps_stdout_clean(tmp_path):
+    rig = Rig(EXPCHECK_COMPOSE_FILE=compose_file(tmp_path))
+    rig.main("run", "--inject", "all", "--json")
+    data = json.loads(rig.out.getvalue())
+    assert data["version"] == 1 and [f["id"] for f in data["faults"]] == FAULT_IDS
+    assert len(rig.err.getvalue().splitlines()) == 11
+
+
+def test_inject_all_without_a_compose_file_skips_f8():
+    rig = Rig()
+    rig.main("run", "--inject", "all")
+    assert len(rig.api.args_of("create_organisation")) == 10 and rig.compose_paths == []
+    assert re.search(r"^ F8 +SKIP", rig.out.getvalue(), re.M) and "needs --compose-file" in rig.out.getvalue()
+
+
+@pytest.mark.parametrize("spec", ["ALL", " All "])
+def test_inject_all_is_the_selftest_in_any_case(spec):
+    rig = Rig()
+    rig.main("run", "--inject", spec)
+    assert rig.table[1].startswith("self-test") and len(rig.api.args_of("create_organisation")) == 10
+
+
+def test_f6_conversions_go_through_the_ingest_the_caller_supplied():
+    rig = Rig()
+    rig.main("run", "--inject", "F6")
+    assert rig.ingest_calls and rig.sdk.tracked == []  # the SDK has no timestamp parameter, so F6 bypasses it
+
+
+def test_the_selftest_uses_the_same_ingest():
+    rig = Rig()
+    rig.main("run", "--inject", "all")
+    assert rig.ingest_calls  # F6 ran inside the self-test
+
+
+def test_allow_skip_reaches_the_selftest(monkeypatch):
+    import expcheck.cli as cli
+
+    real, seen = cli.run_selftest, []
+
+    def spy(*args, **kwargs):
+        seen.append(kwargs.get("allow_skip"))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(cli, "run_selftest", spy)
+    Rig().main("run", "--inject", "all")
+    Rig().main("run", "--inject", "all", "--allow-skip")
+    assert seen == [False, True]
+
+
+def test_inject_all_refuses_keep():
+    rig = Rig()
+    assert rig.main("run", "--inject", "all", "--keep") == 2
+    assert "--keep" in rig.err.getvalue() and rig.api.calls == 0
+
+
+def test_a_failing_control_stops_the_selftest():
+    rig = Rig()
+    rig.api.connection_status = "pending_connection"
+    assert rig.main("run", "--inject", "all") == 1
+    assert "aborted: the control run did not pass" in rig.out.getvalue() and len(rig.api.args_of("create_organisation")) == 1
+    assert rig.table[-1].startswith("result: aborted") and rig.table[-1].endswith("exit 1")
+
+
+def test_the_selftest_never_shows_the_token():
+    rig = Rig()
+    rig.api.probe_result = (200, None, f"{TOKEN}-version")
+    rig.main("run", "--inject", "all")
+    shown = rig.out.getvalue() + rig.err.getvalue()
+    assert TOKEN not in shown and "***" in shown
+
+
+def test_the_selftest_redacts_the_environment_key_too():
+    rig = Rig()
+    rig.canary_result = CanaryResult(202, 0, (f"rejected for {ENV_KEY}",), None)
+    rig.main("run", "--inject", "all")
+    assert "rejected for ***" in rig.out.getvalue() and ENV_KEY not in rig.out.getvalue() + rig.err.getvalue()
+
+
+def test_the_selftest_interrupt_exits_2_after_cleanup():
+    rig = Rig()
+    rig.sdk.fail = lambda index: KeyboardInterrupt() if index == 3 else None
+    assert rig.main("run", "--inject", "all") == 2
+    assert rig.err.getvalue().startswith("interrupted;") and rig.out.getvalue() == ""
+    assert len(rig.api.args_of("delete_organisation")) == 1
+
+
+def test_the_selftest_obeys_the_write_guard():
+    rig = Rig()
+    assert rig.main("run", "--inject", "all", "--server", "https://flags.example.com") == 2
+    assert "refused" in rig.err.getvalue() and rig.api.calls == 0
+
+
+def test_a_cleanup_failure_during_the_selftest_is_a_warning_that_names_the_organisation():
+    rig = Rig()
+    rig.api.raises["delete_organisation"] = RuntimeError("nope")
+    rig.main("run", "--inject", "all")
+    name = rig.api.args_of("create_organisation")[0][0][0]
+    out = rig.out.getvalue()
+    assert "warning: cleanup failed" in out and name in out and "RuntimeError: nope" in out
+
+
 def test_python_dash_m_expcheck_runs():
     env = {**os.environ, "PYTHONPATH": str(SRC)}
     done = subprocess.run([sys.executable, "-m", "expcheck", "run", "--help"], capture_output=True, text=True, env=env, timeout=60)
     assert done.returncode == 0 and "--allow-remote" in done.stdout and "EXPCHECK_TOKEN" in done.stdout
+    assert "--inject SPEC" in done.stdout and "--compose-file PATH" in done.stdout
+    assert "EXPCHECK_COMPOSE_FILE default for --compose-file" in done.stdout  # the environment section lists it too
     missing = subprocess.run([sys.executable, "-m", "expcheck", "run"], capture_output=True, text=True, env={**env, "EXPCHECK_TOKEN": ""}, timeout=60)
     assert missing.returncode == 2 and "EXPCHECK_TOKEN" in missing.stderr

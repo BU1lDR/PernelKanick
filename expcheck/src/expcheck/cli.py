@@ -3,6 +3,7 @@ SDK and reports on every hop between the SDK and the numbers the platform shows.
 
 The token is read from the environment only, so it never lands in a shell history or a process list.
 Exit codes: 0 every hop passed, 1 a hop failed, 2 expcheck could not judge or could not run.
+`--inject all` is the self-test: a clean control run, then each fault alone, to show the checker catches them.
 """
 
 from __future__ import annotations
@@ -12,15 +13,17 @@ import math
 import os
 import sys
 import time
+from dataclasses import replace
 from typing import Callable, Mapping, Sequence, TextIO
 
 from expcheck import __version__
 from expcheck.api import TESTED_SERVER_VERSION, FlagsmithApi
+from expcheck.compose import ComposeControl, restore_hint
 from expcheck.diagnose import evaluate_hops
-from expcheck.ledger import CANARY_EVENTS
-from expcheck.report import Report, exit_code, render_json, render_table
+from expcheck.faults import parse_inject, run_selftest
+from expcheck.report import Report, exit_code, render_json, render_selftest, render_selftest_json, render_table, selftest_exit_code
 from expcheck.safety import SafetyError, redact
-from expcheck.scenario import ScenarioConfig, default_sdk_factory, run_scenario, send_canary
+from expcheck.scenario import ScenarioConfig, cleanup_warning, count_events_sent, default_sdk_factory, post_events, run_scenario, send_canary
 
 DEFAULT_SERVER = "http://localhost:8000"
 KNOWN_LIFT = 0.35  # treatment conversion rate when the user names none; control defaults to 0.20
@@ -32,10 +35,11 @@ environment:
                         A user token works; an organisation key cannot create the disposable organisation.
   EXPCHECK_SERVER       default for --server
   EXPCHECK_EVENTS_URL   default for --events-url
+  EXPCHECK_COMPOSE_FILE default for --compose-file
 
 exit codes:
-  0  every hop passed
-  1  a hop failed
+  0  every hop passed (self-test: every fault was caught)
+  1  a hop failed (self-test: a fault was missed, or the control run failed)
   2  a hop could not be judged, or the run could not start or finish (0 with --allow-skip when only skips)
 """
 
@@ -91,6 +95,8 @@ def _parser() -> argparse.ArgumentParser:
     rates.add_argument("--treatment-rate", type=_rate, metavar="R", help=f"conversion rate planted in the treatment arm (default {KNOWN_LIFT})")
     rates.add_argument("--aa", action="store_true", help="plant the same rate in both arms (an A/A test)")
     run.add_argument("--timeout", type=_seconds, default=90.0, metavar="S", help="seconds to wait for the platform's computation (default 90)")
+    run.add_argument("--inject", metavar="SPEC", help="plant faults F1 to F10 on purpose: a list such as F1,F5, or 'all' for the self-test (a control run, then every fault alone)")
+    run.add_argument("--compose-file", metavar="PATH", help="the docker compose file that runs the instance; fault F8 stops and starts its task processor (default: $EXPCHECK_COMPOSE_FILE)")
     run.add_argument("--keep", action="store_true", help="do not delete the disposable organisation afterwards")
     run.add_argument("--allow-remote", action="append", metavar="HOST", help="allow writes to this one non-local host (repeatable); Flagsmith Cloud is never allowed")
     run.add_argument("--allow-skip", action="store_true", help="exit 0 when hops were skipped but none failed")
@@ -109,10 +115,30 @@ def build_config(args: argparse.Namespace, env: Mapping[str, str]) -> ScenarioCo
     server = (args.server or env.get("EXPCHECK_SERVER") or DEFAULT_SERVER).rstrip("/")
     events_url = (args.events_url or env.get("EXPCHECK_EVENTS_URL") or server + "/api/").rstrip("/") + "/"  # the SDK appends v1/events to it
     treatment = args.control_rate if args.aa else KNOWN_LIFT if args.treatment_rate is None else args.treatment_rate
+    try:
+        inject = () if args.inject is None or _selftest(args) else parse_inject(args.inject)  # `all` is the self-test, not a fault list
+    except ValueError as exc:
+        raise UsageError(str(exc)) from None
+    compose_file = (args.compose_file or env.get("EXPCHECK_COMPOSE_FILE") or "").strip() or None
     return ScenarioConfig(
         server=server, events_url=events_url, token=token, n=args.n, control_rate=args.control_rate, treatment_rate=treatment,
-        allow_remote=tuple(args.allow_remote or ()), keep=args.keep, compute_timeout_s=args.timeout,
+        inject=inject, compose_file=compose_file, allow_remote=tuple(args.allow_remote or ()), keep=args.keep, compute_timeout_s=args.timeout,
     )  # fmt: skip
+
+
+def _selftest(args: argparse.Namespace) -> bool:
+    return args.inject is not None and args.inject.strip().lower() == "all"
+
+
+def _check_faults(cfg: ScenarioConfig, selftest: bool) -> None:
+    """Refuse a fault request that cannot run, before anything is sent."""
+    if selftest and cfg.keep:
+        raise UsageError("--inject all deletes every disposable organisation it makes, so it cannot be combined with --keep.")
+    needs_compose = "F8" in cfg.inject
+    if needs_compose and not cfg.compose_file:
+        raise UsageError("fault F8 stops the task processor, so it needs --compose-file (or EXPCHECK_COMPOSE_FILE): the docker compose file that runs the instance.")
+    if cfg.compose_file and (needs_compose or selftest) and not os.path.isfile(cfg.compose_file):
+        raise UsageError(f"--compose-file {cfg.compose_file}: no such file.")
 
 
 def _notes(cfg: ScenarioConfig, obs) -> list[str]:
@@ -128,8 +154,10 @@ def _notes(cfg: ScenarioConfig, obs) -> list[str]:
             f"REST shape changed: {mismatch.route} answered HTTP {mismatch.status}. This server reports {obs.server_version or 'unknown'}; "
             f"expcheck was tested against {TESTED_SERVER_VERSION}. Run it against that release, or report this with the --json output."
         )
+    if obs.restore_error:
+        notes += restore_hint(obs.restore_error, cfg.compose_file)
     if obs.cleanup_error:
-        notes.append(f"warning: cleanup failed ({obs.cleanup_error}). Delete the organisation {obs.project_name} by hand.")
+        notes.append(cleanup_warning(obs))
     elif cfg.keep and obs.project_name:
         notes.append(f"--keep: the organisation {obs.project_name} is still on the server. expcheck never deletes it for you.")
     return notes
@@ -143,6 +171,8 @@ def main(
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
     canary=send_canary,
+    compose_factory: Callable[[str], ComposeControl] = ComposeControl,
+    ingest=post_events,
     env: Mapping[str, str] | None = None,
     out: TextIO | None = None,
     err: TextIO | None = None,
@@ -151,8 +181,10 @@ def main(
     out = sys.stdout if out is None else out
     err = sys.stderr if err is None else err
     args = parse_args(argv)
+    selftest = _selftest(args)
     try:
         cfg = build_config(args, env)
+        _check_faults(cfg, selftest)
     except UsageError as exc:
         print(f"error: {exc}", file=err)
         return 2
@@ -162,9 +194,19 @@ def main(
         secrets.append(key)  # the report must not show the disposable environment's key either
         return sdk_factory(key, api_url, events_url)
 
+    # only the faults that stop the task processor get a hand on the compose stack
+    compose = compose_factory(cfg.compose_file) if cfg.compose_file and ("F8" in cfg.inject or selftest) else None
     try:
         api = api_factory(cfg.server, cfg.token, allow_remote=cfg.allow_remote)
-        ledger, obs = run_scenario(api, cfg, remembering, sleep, clock, canary)
+        if selftest:
+            st = run_selftest(
+                cfg, lambda c: run_scenario(api, c, remembering, sleep, clock, canary, compose, ingest),
+                progress=lambda line: print(line, file=err), allow_skip=args.allow_skip,
+            )  # fmt: skip
+            st = replace(st, secrets=tuple(secrets))
+            print(render_selftest_json(st) if args.json else render_selftest(st), file=out)
+            return selftest_exit_code(st)
+        ledger, obs = run_scenario(api, cfg, remembering, sleep, clock, canary, compose, ingest)
     except SafetyError as exc:
         print(f"refused: {redact(str(exc), secrets)}", file=err)
         return 2
@@ -181,7 +223,7 @@ def main(
         results=evaluate_hops(ledger, obs),
         duration_s=obs.elapsed_s,
         rest_calls=obs.rest_calls,
-        events_sent=obs.exposures_sent + obs.conversions_sent + (CANARY_EVENTS if obs.canary is not None else 0),
+        events_sent=count_events_sent(obs),
         secrets=tuple(secrets),
         allow_skip=args.allow_skip and not obs.fatal_error,  # a run that stopped early is never "fine"
     )  # fmt: skip
