@@ -1,0 +1,65 @@
+name: expcheck
+
+# Only changes to expcheck/ (or to this file) start it: the repo also holds the other part of the entry.
+on:
+  push:
+    paths: ["expcheck/**", ".github/workflows/expcheck.yml"]
+  pull_request:
+    paths: ["expcheck/**", ".github/workflows/expcheck.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: expcheck # `uses:` steps below name their paths from the repo root instead
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -e ".[dev]"
+      - run: python -m pytest -q
+
+  # The live fault suite: stock compose stack, every fault injected once, each one must name its hop.
+  # "pinned" is the server version compose.yml pins and must pass. "latest" is a canary for upstream
+  # drift: it may go red without failing the run (a red canary next to a green pinned job is a finding).
+  e2e:
+    name: e2e (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: ${{ matrix.canary }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: pinned, tag: "", canary: false } # empty = the default tag in compose.yml
+          - { name: latest, tag: latest, canary: true }
+    env:
+      FLAGSMITH_TAG: ${{ matrix.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: docker compose -f compose.yml up -d --wait
+      - run: pip install -e .
+      - run: expcheck bootstrap
+      - run: expcheck run --inject all --json --compose-file "$PWD/compose.yml" > selftest.json
+      - if: always()
+        run: cat selftest.json
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selftest-${{ matrix.name }}
+          path: expcheck/selftest.json
+      - if: failure()
+        run: docker compose -f compose.yml logs --no-color --tail 100
