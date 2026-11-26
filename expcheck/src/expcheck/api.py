@@ -273,7 +273,7 @@ class FlagsmithApi:
         write: bool = False,
         parse: bool = True,
     ) -> tuple[int, Any]:
-        if write:
+        if write or method != "GET":  # the method decides too, so a caller that forgets write=True is still guarded
             self._guard()
         self.calls += 1
         try:

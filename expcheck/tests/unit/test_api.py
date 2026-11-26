@@ -313,6 +313,15 @@ def test_read_only_client_refuses_every_write(name, args):
     assert fake.calls == []
 
 
+@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
+def test_any_non_get_request_is_guarded_even_when_the_caller_forgets_write(method):
+    for kwargs in ({"read_only": True}, {"base": "https://api.flagsmith.com"}):
+        api, fake = make(**kwargs)
+        with pytest.raises(SafetyError):
+            api._request(method, "/api/v1/anything/")
+        assert fake.calls == []
+
+
 def test_read_only_client_reads_with_get_only():
     api, fake = make(read_only=True, base="https://api.flagsmith.com")
     for name, args in READS:
