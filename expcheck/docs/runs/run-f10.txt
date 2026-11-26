@@ -1,0 +1,17 @@
+server http://localhost:8000   flagsmith 2.295.2
+scenario known-lift   N=400   control 20% / treatment 35%   inject F10
+ PASS instance      API reachable, token valid, server 2.295.2
+ PASS warehouse     connected (flagsmith_database)
+ PASS setup         option keys ok, metric calc_done, experiment running
+ PASS evaluation    400/400 identities enrolled (control 202, treatment 198)
+ FAIL transport     canary rejected by the server: timestamp: Timestamp is older than 10 days.;
+                    event: Ensure this field has no more than 256 characters.
+                    The server took the request but dropped the event, for the reason shown. The SDK
+                    never reads that reply, so such events vanish without a log. Check the name
+                    length, the 10 day timestamp window and the field sizes.
+                    (docs: run-an-experiment, troubleshooting item 7)
+ SKIP metric-name   blocked by transport
+ PASS compute       as_of advanced in 1.0 s
+ SKIP attribution   blocked by transport
+ SKIP stats         blocked by transport
+result: FAIL (5/9 passed, 1 failed, 3 skipped)   30 s   exit 1

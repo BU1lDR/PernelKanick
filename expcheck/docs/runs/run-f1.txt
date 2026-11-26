@@ -1,0 +1,15 @@
+server http://localhost:8000   flagsmith 2.295.2
+scenario known-lift   N=400   control 20% / treatment 35%   inject F1
+ PASS instance      API reachable, token valid, server 2.295.2
+ PASS warehouse     connected (flagsmith_database)
+ PASS setup         option keys ok, metric Calc_Done, experiment running
+ PASS evaluation    400/400 identities enrolled (control 208, treatment 192)
+ PASS transport     sent 400 exposures + 109 conversions + 1 canary, warehouse saw 510, canary rejected=0
+ FAIL metric-name   metric listens for "Calc_Done"; warehouse has "calc_done" (510 events)
+                    Event names must match exactly, case included. Rename the metric's event or the
+                    tracked event so both read the same.
+                    (docs: run-an-experiment, troubleshooting item 6)
+ PASS compute       as_of advanced in 1.0 s
+ SKIP attribution   blocked by metric-name
+ SKIP stats         blocked by metric-name
+result: FAIL (6/9 passed, 1 failed, 2 skipped)   32 s   exit 1

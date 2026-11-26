@@ -1,0 +1,24 @@
+server http://localhost:8000   flagsmith 2.295.2
+self-test   N=400   control 20% / treatment 35%
+ control  PASS  9/9 hops passed
+ F1  caught hop 6 metric-name   event_name_case
+      the metric listens for Calc_Done, the app sends calc_done
+ F2  caught hop 5 transport     events_url_unreachable
+      the events URL is <server>/nope/
+ F3  caught hop 4 evaluation    key_rejected
+      the environment key belongs to no environment
+ F4  caught hop 3 setup         experiment_not_running
+      the experiment is created and never started
+ F5  caught hop 8 attribution   conversions_not_attributed
+      conversions arrive under another identifier
+ F6  caught hop 8 attribution   conversions_not_attributed
+      conversions are dated before the first exposure
+ F7  caught hop 3 setup         option_without_key
+      a variant option has no key
+ F8  caught hop 7 compute       task_processor_stalled
+      the task processor is stopped
+ F9  caught hop 2 warehouse     no_warehouse_connection
+      the environment has no warehouse connection
+ F10 caught hop 5 transport     events_rejected
+      the canary batch holds an old event and a name over 256 characters
+result: caught 10/10   390 s   exit 0

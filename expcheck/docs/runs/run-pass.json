@@ -1,0 +1,104 @@
+{
+  "version": 1,
+  "server": "http://localhost:8000",
+  "flagsmith_version": "2.295.2",
+  "scenario": {
+    "name": "known-lift",
+    "n": 400,
+    "control_rate": 0.2,
+    "treatment_rate": 0.35,
+    "inject": []
+  },
+  "results": [
+    {
+      "hop": 1,
+      "name": "instance",
+      "status": "PASS",
+      "detail": "API reachable, token valid, server 2.295.2",
+      "cause": null,
+      "fix": null,
+      "docs_items": []
+    },
+    {
+      "hop": 2,
+      "name": "warehouse",
+      "status": "PASS",
+      "detail": "connected (flagsmith_database)",
+      "cause": null,
+      "fix": null,
+      "docs_items": []
+    },
+    {
+      "hop": 3,
+      "name": "setup",
+      "status": "PASS",
+      "detail": "option keys ok, metric calc_done, experiment running",
+      "cause": null,
+      "fix": null,
+      "docs_items": []
+    },
+    {
+      "hop": 4,
+      "name": "evaluation",
+      "status": "PASS",
+      "detail": "400/400 identities enrolled (control 194, treatment 206)",
+      "cause": null,
+      "fix": null,
+      "docs_items": []
+    },
+    {
+      "hop": 5,
+      "name": "transport",
+      "status": "PASS",
+      "detail": "sent 400 exposures + 111 conversions + 1 canary, warehouse saw 512, canary rejected=0",
+      "cause": null,
+      "fix": null,
+      "docs_items": []
+    },
+    {
+      "hop": 6,
+      "name": "metric-name",
+      "status": "PASS",
+      "detail": "calc_done present",
+      "cause": null,
+      "fix": null,
+      "docs_items": []
+    },
+    {
+      "hop": 7,
+      "name": "compute",
+      "status": "PASS",
+      "detail": "as_of advanced in 1.0 s",
+      "cause": null,
+      "fix": null,
+      "docs_items": []
+    },
+    {
+      "hop": 8,
+      "name": "attribution",
+      "status": "PASS",
+      "detail": "control 194/39, treatment 206/72: matches ledger",
+      "cause": null,
+      "fix": null,
+      "docs_items": []
+    },
+    {
+      "hop": 9,
+      "name": "stats",
+      "status": "PASS",
+      "detail": "lift +73.9% (+15.2% to +132.6%, excludes zero), chance to win 99.3%: matches the recomputation",
+      "cause": null,
+      "fix": null,
+      "docs_items": []
+    }
+  ],
+  "summary": {
+    "passed": 9,
+    "failed": 0,
+    "skipped": 0
+  },
+  "exit_code": 0,
+  "duration_s": 32.7,
+  "rest_calls": 22,
+  "events_sent": 512
+}

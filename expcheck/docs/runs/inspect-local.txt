@@ -1,0 +1,15 @@
+server http://localhost:8000   flagsmith 2.295.2
+experiment 31 expcheck_ce697050_exp   running since 2026-11-26 18:59 UTC
+warehouse connected   events 256   exposed 200   data as of 2026-11-26 18:59 UTC
+ ERROR R3  the metric waits for the event 'Calc_Done', which is not among the event names
+           in the warehouse. Did you mean 'calc_done'? The name list can lag by 5 minutes.
+           (data as of 2026-11-26 18:59 UTC)
+           Make the event name in the app and in the metric identical, case included, or
+           change the metric's event.
+           (docs: run-an-experiment, troubleshooting item 6)
+ INFO  R6  below the floor of 50 identities and 5 conversions per arm: treatment 101
+           identities, 0 conversions; control 99 identities, 0 conversions. (data as of
+           2026-11-26 18:59 UTC)
+           Nothing is wrong. The dashboard shows no interval until every arm reaches the
+           floor: wait for more traffic.
+result: errors 1, warnings 0, notes 1   exit 1

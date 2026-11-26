@@ -1,0 +1,243 @@
+# expcheck
+
+A ground-truth verifier for Flagsmith Experimentation. It sends traffic whose answer it already knows through a disposable experiment on a self-hosted Flagsmith, using the real Python SDK, then compares what the platform counted with what was sent. When a number is wrong it names the hop that broke and, where the docs' troubleshooting list has an item for it, that item.
+
+Built for Track 03 (build on open source Flagsmith) of the Toggle Wars hackathon. Tested against Flagsmith server 2.295.2 and the `flagsmith` Python SDK 6.7.0. Experimentation is in beta upstream: see "Limitations".
+
+## The problem
+
+Experimentation fails quietly. The docs say so themselves ([Run an experiment, Troubleshooting](https://docs.flagsmith.com/experimentation/run-an-experiment)):
+
+> The SDKs skip events silently rather than throw.
+
+> Unmatched events are silently ignored.
+
+The way out is a manual 7-item checklist and "To see why an event was skipped, turn on your SDK's debug logging." So an empty dashboard reads the same whether the experiment is waiting for visitors or the pipeline is broken. `expcheck` turns that guess into a measurement: it plants known counts, reads what the platform shows, and any difference is a named failure.
+
+## Quickstart
+
+You need Docker with compose v2 and Python 3.10 or newer. From a clone of this repository:
+
+```
+cd expcheck
+docker compose -f compose.yml up -d --wait
+pip install -e .
+expcheck bootstrap
+expcheck run
+```
+
+`compose.yml` is the stock four-service Flagsmith stack with the image pinned to 2.295.2. `expcheck bootstrap` registers a throwaway user on that local instance and saves its token in `./.expcheck.env` (git-ignored, never printed); `expcheck run` reads it from the folder where you ran `bootstrap`. This is a real run:
+
+```
+server http://localhost:8000   flagsmith 2.295.2
+scenario known-lift   N=400   control 20% / treatment 35%
+ PASS instance      API reachable, token valid, server 2.295.2
+ PASS warehouse     connected (flagsmith_database)
+ PASS setup         option keys ok, metric calc_done, experiment running
+ PASS evaluation    400/400 identities enrolled (control 200, treatment 200)
+ PASS transport     sent 400 exposures + 110 conversions + 1 canary, warehouse saw 511, canary rejected=0
+ PASS metric-name   calc_done present
+ PASS compute       as_of advanced in 1.0 s
+ PASS attribution   control 200/40, treatment 200/70: matches ledger
+ PASS stats         lift +75.0% (+16.2% to +133.8%, excludes zero), chance to win 99.4%: matches the recomputation
+result: PASS (9/9)   32 s   exit 0
+```
+
+A run makes 22 REST calls to the Flagsmith API from `expcheck` itself, evaluates 400 identities through the SDK, sends about 510 events (400 exposures, about 110 conversions and one canary; the identities fall into the two arms at random, so the counts move by a few from run to run) and takes about 32 s (`docs/runs/run-pass.json` is a second run of the same scenario). It creates a disposable organisation `expcheck_<id>` and deletes it at the end; `--keep` leaves it so you can open the dashboard and compare the numbers. Exit code: 0 every hop passed, 1 a hop failed, 2 `expcheck` could not judge or could not run. `--json` prints the same report as JSON.
+
+## How this uses Flagsmith
+
+- **Self-hosted Flagsmith**, from upstream's own `docker-compose.yml` (four services: Postgres, a migration job, the API and the task processor). The warehouse is the "Flagsmith database" option, which upstream describes as the way to try experimentation out.
+- **The Experiments REST API**: create the metric and the experiment, start it, request `results/refresh/` and `exposures/refresh/`, read `results/`, read the warehouse connection and its event names. Every payload shape lives in one module, `src/expcheck/api.py`, so a change in the beta API is a one-file fix.
+- **The Python SDK**: `Flagsmith(..., enable_events=True)`, `get_experiment_flag(feature, identifier)` (this call records the exposure), `track_event(...)` for the conversion, then `flush_events()` and `close()` before exit. This is the path your own app takes, so `expcheck` exercises the same code.
+- Delete Flagsmith and `expcheck` has nothing to run: the thing under test is the platform.
+
+## What it checks: nine hops
+
+The expected numbers come from a ledger of what `expcheck` itself sent, never from the platform's own output. A hop that fails marks the hops that depend on it SKIP instead of printing a second, misleading error.
+
+| Hop | Name | What is checked | Docs checklist item |
+|---|---|---|---|
+| 1 | instance | the API answers and the token works | prerequisite |
+| 2 | warehouse | the environment has a warehouse connection and it is connected | 1 |
+| 3 | setup | every option has a key, the metric exists, the experiment is running | 3 |
+| 4 | evaluation | every identity gets a variant from `get_experiment_flag` | 2, 4 |
+| 5 | transport | the events the warehouse stored equal the events sent, and a canary batch posted directly shows what the server rejects | 5, 7 |
+| 6 | metric-name | the metric's event name is among the stored events (case and near-misses are named) | 6 |
+| 7 | compute | the results and exposures computations finish (they run on the task processor) | not in the docs list |
+| 8 | attribution | per-arm identities and conversions equal what was sent | not in the docs list |
+| 9 | stats | the lift, interval and chance to win equal a recomputation from the platform's own counts | not in the docs list |
+
+The docs' seven checklist items are: 1 warehouse connected, 2 user identified, 3 every variation has a key, 4 identity inside the rollout, 5 buffered events sent before exit, 6 event names match exactly, 7 timestamps inside the window. Hops 2 to 6 cover all seven; hops 7 to 9 check what the list does not.
+
+## Ten faults, planted on purpose
+
+`expcheck run --inject F1` plants one fault, `--inject F1,F5` several. `expcheck run --inject all` is the self-test: one clean control run, then each fault alone. A fault counts as caught only when the hop that owns it FAILS with the cause that names it; the self-test passes only if the control run passes and all ten faults are caught. This is the real output:
+
+```
+server http://localhost:8000   flagsmith 2.295.2
+self-test   N=400   control 20% / treatment 35%
+ control  PASS  9/9 hops passed
+ F1  caught hop 6 metric-name   event_name_case
+      the metric listens for Calc_Done, the app sends calc_done
+ F2  caught hop 5 transport     events_url_unreachable
+      the events URL is <server>/nope/
+ F3  caught hop 4 evaluation    key_rejected
+      the environment key belongs to no environment
+ F4  caught hop 3 setup         experiment_not_running
+      the experiment is created and never started
+ F5  caught hop 8 attribution   conversions_not_attributed
+      conversions arrive under another identifier
+ F6  caught hop 8 attribution   conversions_not_attributed
+      conversions are dated before the first exposure
+ F7  caught hop 3 setup         option_without_key
+      a variant option has no key
+ F8  caught hop 7 compute       task_processor_stalled
+      the task processor is stopped
+ F9  caught hop 2 warehouse     no_warehouse_connection
+      the environment has no warehouse connection
+ F10 caught hop 5 transport     events_rejected
+      the canary batch holds an old event and a name over 256 characters
+result: caught 10/10   390 s   exit 0
+```
+
+Three single-fault runs, as the user sees them. F1, a metric that listens for `Calc_Done` while the app sends `calc_done`:
+
+```
+server http://localhost:8000   flagsmith 2.295.2
+scenario known-lift   N=400   control 20% / treatment 35%   inject F1
+ PASS instance      API reachable, token valid, server 2.295.2
+ PASS warehouse     connected (flagsmith_database)
+ PASS setup         option keys ok, metric Calc_Done, experiment running
+ PASS evaluation    400/400 identities enrolled (control 208, treatment 192)
+ PASS transport     sent 400 exposures + 109 conversions + 1 canary, warehouse saw 510, canary rejected=0
+ FAIL metric-name   metric listens for "Calc_Done"; warehouse has "calc_done" (510 events)
+                    Event names must match exactly, case included. Rename the metric's event or the
+                    tracked event so both read the same.
+                    (docs: run-an-experiment, troubleshooting item 6)
+ PASS compute       as_of advanced in 1.0 s
+ SKIP attribution   blocked by metric-name
+ SKIP stats         blocked by metric-name
+result: FAIL (6/9 passed, 1 failed, 2 skipped)   32 s   exit 1
+```
+
+F10, events the server drops. The SDK counts any reply below HTTP 400 as delivered and never reads the body, so these vanish without a log line; `expcheck` posts a canary batch directly and reads the reply:
+
+```
+server http://localhost:8000   flagsmith 2.295.2
+scenario known-lift   N=400   control 20% / treatment 35%   inject F10
+ PASS instance      API reachable, token valid, server 2.295.2
+ PASS warehouse     connected (flagsmith_database)
+ PASS setup         option keys ok, metric calc_done, experiment running
+ PASS evaluation    400/400 identities enrolled (control 202, treatment 198)
+ FAIL transport     canary rejected by the server: timestamp: Timestamp is older than 10 days.;
+                    event: Ensure this field has no more than 256 characters.
+                    The server took the request but dropped the event, for the reason shown. The SDK
+                    never reads that reply, so such events vanish without a log. Check the name
+                    length, the 10 day timestamp window and the field sizes.
+                    (docs: run-an-experiment, troubleshooting item 7)
+ SKIP metric-name   blocked by transport
+ PASS compute       as_of advanced in 1.0 s
+ SKIP attribution   blocked by transport
+ SKIP stats         blocked by transport
+result: FAIL (5/9 passed, 1 failed, 3 skipped)   30 s   exit 1
+```
+
+F8, the task processor stopped, so the platform's computation never finishes:
+
+```
+server http://localhost:8000   flagsmith 2.295.2
+scenario known-lift   N=400   control 20% / treatment 35%   inject F8
+ PASS instance      API reachable, token valid, server 2.295.2
+ PASS warehouse     connected (flagsmith_database)
+ PASS setup         option keys ok, metric calc_done, experiment running
+ PASS evaluation    400/400 identities enrolled (control 203, treatment 197)
+ PASS transport     sent 400 exposures + 110 conversions + 1 canary, warehouse saw 511, canary rejected=0
+ PASS metric-name   calc_done present
+ FAIL compute       results and exposures did not finish (as_of never reached the refresh request)
+                    The computation never finished. Results are computed by the task processor:
+                    check that it is running (docker compose ps) and that
+                    TASK_RUN_METHOD=TASK_PROCESSOR.
+ SKIP attribution   blocked by compute
+ SKIP stats         blocked by compute
+result: FAIL (6/9 passed, 1 failed, 2 skipped)   134 s   exit 1
+```
+
+## Use it on a real experiment
+
+`expcheck inspect` reads one experiment (GET only; it sends no traffic and changes nothing) and judges it with nine rules, R1 to R9: warehouse connected (R1), running but nobody exposed (R2), the metric's event name absent or misspelled in the warehouse (R3), exposed but zero conversions in every arm (R4), a stale or failed computation (R5), below the 50 identities and 5 conversions floor with an estimate of the time to reach it (R6), sample ratio mismatch (R7), identities that saw more than one variant (R8), an option without a key (R9).
+
+```
+export EXPCHECK_TOKEN=...          # a user token (self-hosted) or an organisation API key (Cloud); never an argument
+export EXPCHECK_ENVIRONMENT=...    # the environment's key, from the SDK Keys page
+expcheck inspect --server https://api.flagsmith.com
+```
+
+On a local instance after `expcheck bootstrap` the token is picked up from `./.expcheck.env`. `expcheck` sends GET requests only to a `flagsmith.com` host and refuses every write there. A Cloud API key made on a Free plan is an admin credential for the whole organisation (the form locks "Is admin" on): give it an expiry, type it into your own terminal, and revoke it afterwards. `inspect` reads the experiment's last computed results; `--refresh` asks a local instance to recompute first.
+
+Real output, on a local experiment that `expcheck run --inject F1 --keep` left behind (so the misspelt metric is planted on purpose; the organisation was deleted afterwards):
+
+```
+server http://localhost:8000   flagsmith 2.295.2
+experiment 31 expcheck_ce697050_exp   running since 2026-11-26 18:59 UTC
+warehouse connected   events 256   exposed 200   data as of 2026-11-26 18:59 UTC
+ ERROR R3  the metric waits for the event 'Calc_Done', which is not among the event names
+           in the warehouse. Did you mean 'calc_done'? The name list can lag by 5 minutes.
+           (data as of 2026-11-26 18:59 UTC)
+           Make the event name in the app and in the metric identical, case included, or
+           change the metric's event.
+           (docs: run-an-experiment, troubleshooting item 6)
+ INFO  R6  below the floor of 50 identities and 5 conversions per arm: treatment 101
+           identities, 0 conversions; control 99 identities, 0 conversions. (data as of
+           2026-11-26 18:59 UTC)
+           Nothing is wrong. The dashboard shows no interval until every arm reaches the
+           floor: wait for more traffic.
+result: errors 1, warnings 0, notes 1   exit 1
+```
+
+## Use it in CI
+
+```yaml
+- run: docker compose -f compose.yml up -d --wait
+- run: pip install -e .
+- run: expcheck bootstrap
+- run: expcheck run --json > report.json   # exit 1 fails the job, report.json names the hop
+```
+
+`.github/workflows/expcheck.yml` in this repository defines the same flow: unit tests on Python 3.10 and 3.12, the self-test (`--inject all`) against the pinned server, and a non-blocking job against `latest` as a canary for upstream changes.
+
+## Tests
+
+```
+pip install -e ".[dev]"
+python -m pytest -q              # unit tests: no Flagsmith needed, recorded API replies stand in for the server
+python -m pytest -m e2e -v       # live suite: the stack from the quickstart must be up and `expcheck bootstrap` done
+```
+
+The unit tests replay recorded replies from `fixtures/` (real responses from the pinned server, secrets masked). The live suite plants each fault against a real instance and asserts that it is caught at its hop (F8 stops the task processor, so it is skipped unless `EXPCHECK_COMPOSE_FILE` points at `compose.yml`); it also runs `inspect` on kept experiments.
+
+## Findings
+
+What the runs showed on 2.295.2. The evidence for each is in [docs/SPIKE.md](docs/SPIKE.md) (the row numbers) and in `docs/runs/`.
+
+1. **The Python snippet the dashboard shows for sending a first test event delivers nothing when run as a script, and logs nothing** (rows 11 and 12). It has no `close()` and no flush; the SDK's worker thread is a daemon and the process exits first. Adding `max_buffer_items=1` makes it log "Event buffer was full: dropped the 1 oldest events" and still delivers nothing. With `close()` or `flush_events()` it delivers.
+2. **The server rejects events with HTTP 202 and a `rejected` list, and the SDK never reads it** (row 16): an event older than 10 days, a name over 256 characters, a `$` prefix. Fault F10 above shows `expcheck` catching it.
+3. **The sample ratio mismatch check was off for an experiment created through the REST payload of the docs' coding-agent prompt** (row 21): `srm_p_value` was `null` at 142 exposures. Reading the source (`experimentation/services.py`), the expected split comes from each option's environment default allocation, which is 0 when the 50% split lives in the experiment's rollout, and the check returns nothing for a share of 0. Not checked: whether the dashboard wizard writes that default too. `expcheck inspect` recomputes it (R7) when the platform reports none.
+4. **`complete` needs a body on 2.295.x** (row 22): `{"rollout_decision": "control"}`; without it the call answers 400. On 2.294.0 it took none (read in upstream's diff, not run).
+5. **There is no version endpoint** (row 1): every response carries a `Flagsmith-Version` header, which is where `expcheck` reads the server version it prints.
+
+## Limitations
+
+- It verifies the pipeline, not your application's code. A flag read in one place and rendered in another, or a visitor ID your app changes between requests, is invisible to it: it uses its own SDK calls.
+- Python SDK only. Other SDKs buffer and flush differently.
+- Run on Python 3.11 only (Windows 11, Docker Desktop). 3.10 is the declared minimum and the CI workflow is the only place meant to exercise it.
+- `run` exercises the self-hosted "Flagsmith database" warehouse only. Other warehouses and the Cloud managed warehouse are not written to; `inspect` can read an experiment on Cloud.
+- Beta: upstream changed the experimentation pipeline twice in the three weeks before this was written and releases about daily. `compose.yml` pins 2.295.2, every report prints the server version it ran against, and CI runs `latest` as a canary that may go red.
+- A slow machine can make the SDK's 3 s timeout retry a batch the server already stored. Hop 5 then reports `events_duplicated`. This happened once during development on a loaded machine; run it on an idle one.
+- `--inject all` needs the compose file (`--compose-file`, or `EXPCHECK_COMPOSE_FILE`) because fault F8 stops and restarts the task processor, and it cannot be combined with `--keep`.
+- Writes are limited to `localhost`, `127.0.0.1`, `::1` and `host.docker.internal`; another host needs `--allow-remote <host>`, and `flagsmith.com` is never written.
+- Sample size: the platform shows no interval until every arm has 50 identities and 5 conversions, so the default is 400 identities.
+
+## Licence and credits
+
+MIT, see `LICENSE`. `compose.yml` is the `docker-compose.yml` of [Flagsmith/flagsmith](https://github.com/Flagsmith/flagsmith) at v2.295.2 (BSD-3-Clause, Copyright (c) Flagsmith Ltd) with one change: the image tag is pinned.
