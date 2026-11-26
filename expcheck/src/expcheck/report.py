@@ -14,6 +14,7 @@ from typing import Any, Sequence
 from expcheck.api import TESTED_SERVER_VERSION
 from expcheck.compose import restore_hint
 from expcheck.diagnose import HOPS, HopResult
+from expcheck.doctor import Finding, Snapshot, data_as_of, fmt_time
 from expcheck.faults import FAULTS, SelfTest
 from expcheck.safety import redact
 
@@ -213,3 +214,65 @@ def render_selftest_json(st: SelfTest) -> str:
         "duration_s": round(st.duration_s, 1),
     }
     return json.dumps(_scrub(data, st.secrets), indent=2)
+
+
+# ---- inspect ---------------------------------------------------------------------------------------
+
+
+def inspect_exit_code(findings: Sequence[Finding]) -> int:
+    """1 when any rule found an error; warnings and notes leave it at 0."""
+    return 1 if any(f.severity == "error" for f in findings) else 0
+
+
+def _inspect_counts(findings: Sequence[Finding]) -> dict[str, int]:
+    severities = [f.severity for f in findings]
+    return {"errors": severities.count("error"), "warnings": severities.count("warn"), "info": severities.count("info")}
+
+
+def _finding_lines(f: Finding, say) -> list[str]:
+    head = f" {f.severity.upper():<5} {f.rule}  "
+    body = _wrap(say(f.evidence)) + _wrap(say(f.fix))
+    docs = _docs_line(f.docs_items)
+    if docs:
+        body.append(docs)
+    return [head + body[0]] + [" " * len(head) + line for line in body[1:]]
+
+
+def render_inspect(snap: Snapshot, findings: Sequence[Finding], server: str, server_version: str | None, secrets: Sequence[str] = ()) -> str:
+    say = lambda text: redact(text, secrets)  # noqa: E731
+    e, c, as_of = snap.experiment, snap.connection, data_as_of(snap)
+    warehouse = [f"warehouse {c.status if c else 'none'}"]
+    if snap.events is not None:
+        warehouse.append(f"events {snap.events.total}")
+    warehouse.append(f"exposed {'unknown' if snap.exposed is None else snap.exposed}")
+    if as_of:
+        warehouse.append(f"data as of {fmt_time(as_of)}")
+    lines = [
+        f"server {say(server)}   flagsmith {say(_version(server_version))}",
+        f"experiment {e.id} {say(e.name)}   {e.status}" + (f" since {fmt_time(e.started_at)}" if e.started_at else ""),
+        "   ".join(warehouse),
+    ]
+    for f in findings:
+        lines += _finding_lines(f, say)
+    if not findings:
+        lines.append(" no findings (rules R1 to R9 checked)")
+    n = _inspect_counts(findings)
+    lines.append(f"result: errors {n['errors']}, warnings {n['warnings']}, notes {n['info']}   exit {inspect_exit_code(findings)}")
+    return "\n".join(lines).encode("ascii", "replace").decode("ascii")
+
+
+def render_inspect_json(snap: Snapshot, findings: Sequence[Finding], server: str, server_version: str | None, secrets: Sequence[str] = ()) -> str:
+    e, c = snap.experiment, snap.connection
+    iso = lambda moment: moment.isoformat() if moment else None  # noqa: E731
+    data = {
+        "version": JSON_VERSION,
+        "server": server,
+        "flagsmith_version": server_version,
+        "experiment": {"id": e.id, "name": e.name, "status": e.status, "started_at": iso(e.started_at), "exposed": snap.exposed, "data_as_of": iso(data_as_of(snap))},
+        "warehouse": {"status": c.status if c else None, "events": snap.events.total if snap.events is not None else None},
+        "findings": [{"rule": f.rule, "severity": f.severity, "evidence": f.evidence, "fix": f.fix, "docs_items": list(f.docs_items)} for f in findings],
+        "summary": _inspect_counts(findings),
+        "refresh": dict(snap.refresh),
+        "exit_code": inspect_exit_code(findings),
+    }  # fmt: skip
+    return json.dumps(_scrub(data, secrets), indent=2)

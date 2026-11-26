@@ -5,6 +5,7 @@ from expcheck.safety import (
     PREFIX,
     SafetyError,
     check_write_target,
+    is_cloud_host,
     redact,
     require_prefix,
 )
@@ -68,6 +69,26 @@ def test_cloud_hosts_refused_even_when_allowed(host):
 
 def test_cloud_lookalike_is_not_cloud():
     assert check_write_target("https://notflagsmith.com", ["notflagsmith.com"]) is None
+
+
+@pytest.mark.parametrize(
+    ("url", "cloud"),
+    [
+        ("https://api.flagsmith.com", True),
+        ("https://flagsmith.com/", True),
+        ("https://EDGE.api.Flagsmith.com.", True),
+        ("https://notflagsmith.com", False),
+        ("https://flagsmith.com.evil.example", False),
+        ("http://localhost:8000", False),
+    ],
+)
+def test_is_cloud_host(url, cloud):
+    assert is_cloud_host(url) is cloud
+
+
+def test_is_cloud_host_needs_a_real_url():
+    with pytest.raises(SafetyError):
+        is_cloud_host("localhost:8000")
 
 
 @pytest.mark.parametrize("url", ["ftp://localhost", "localhost:8000", "", "http://"])

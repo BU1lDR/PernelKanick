@@ -82,6 +82,7 @@ class Experiment:
     started_at: datetime | None
     metric_ids: tuple[int, ...] = ()
     shares: dict[str, float] = field(default_factory=dict)  # variant key -> percent, control included; {} if unreadable
+    options: tuple[Option, ...] = ()  # the flag's multivariate options as the read embeds them; () in the create answer
 
 
 @dataclass(frozen=True)
@@ -181,6 +182,7 @@ def _experiment(e: dict) -> Experiment:
         _dt(e.get("started_at")),
         tuple(m["metric"] for m in e.get("metrics") or ()),
         _shares(e),
+        tuple(_option(o) for o in feature.get("multivariate_options") or ()) if isinstance(feature, dict) else (),
     )
 
 

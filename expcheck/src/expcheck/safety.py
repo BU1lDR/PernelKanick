@@ -22,6 +22,15 @@ def _host(url: str) -> str:
     return host.lower()
 
 
+def _cloud(host: str) -> bool:
+    return host == CLOUD_DOMAIN or host.endswith("." + CLOUD_DOMAIN)
+
+
+def is_cloud_host(url: str) -> bool:
+    """True when `url` points at Flagsmith Cloud (flagsmith.com or a subdomain of it)."""
+    return _cloud(_host(url))
+
+
 def check_write_target(url: str, allow_remote: Sequence[str] = ()) -> None:
     """Raise SafetyError unless `url` may receive writes.
 
@@ -29,7 +38,7 @@ def check_write_target(url: str, allow_remote: Sequence[str] = ()) -> None:
     `allow_remote`. Flagsmith Cloud (flagsmith.com and its subdomains) never passes.
     """
     host = _host(url)
-    if host == CLOUD_DOMAIN or host.endswith("." + CLOUD_DOMAIN):
+    if _cloud(host):
         raise SafetyError(f"refusing to write to {host}: it is Flagsmith Cloud, expcheck never writes there")
     if host in LOCAL_HOSTS or host in {h.lower() for h in allow_remote}:
         return

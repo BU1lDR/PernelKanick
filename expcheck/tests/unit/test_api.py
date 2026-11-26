@@ -178,6 +178,17 @@ def test_experiment_list_maps_items_without_rollout():
     assert exp.metric_ids == (1,) and exp.shares == {}
 
 
+def test_experiment_reads_carry_the_flags_options_with_their_keys():
+    api, fake = make("experiment_get", "experiment_list", "experiment_create")
+    assert [(o.id, o.key, o.value) for o in api.get_experiment(ENV, 1).options] == [(1, "treatment", "treatment")]
+    assert api.list_experiments(ENV)[0].options == api.get_experiment(ENV, 1).options
+    assert api.create_experiment(ENV, "expcheck_e", 1, 1, {1: 50}).options == ()  # the create answer holds a bare feature id
+    keyless = fixture("experiment_get")["response"]
+    keyless["feature"]["multivariate_options"][0]["key"] = None
+    fake.respond("GET", env_path("experiments/1/"), 200, keyless)
+    assert [o.key for o in api.get_experiment(ENV, 1).options] == [None]
+
+
 def test_reads_map_recorded_fixtures():
     api, _ = make("organisation_list", "feature_get", "metric_list", "warehouse_list", "warehouse_events")
     assert api.list_organisations() == [Organisation(1, "expcheck_org")]

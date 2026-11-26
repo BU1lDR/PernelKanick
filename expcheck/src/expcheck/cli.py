@@ -17,12 +17,24 @@ from dataclasses import replace
 from typing import Callable, Mapping, Sequence, TextIO
 
 from expcheck import __version__
-from expcheck.api import TESTED_SERVER_VERSION, FlagsmithApi
+from expcheck.api import TESTED_SERVER_VERSION, AdapterMismatch, FlagsmithApi
 from expcheck.compose import ComposeControl, restore_hint
 from expcheck.diagnose import evaluate_hops
+from expcheck.doctor import SelectionError, collect_snapshot, inspect_findings
 from expcheck.faults import parse_inject, run_selftest
-from expcheck.report import Report, exit_code, render_json, render_selftest, render_selftest_json, render_table, selftest_exit_code
-from expcheck.safety import SafetyError, redact
+from expcheck.report import (
+    Report,
+    exit_code,
+    inspect_exit_code,
+    render_inspect,
+    render_inspect_json,
+    render_json,
+    render_selftest,
+    render_selftest_json,
+    render_table,
+    selftest_exit_code,
+)
+from expcheck.safety import SafetyError, check_write_target, is_cloud_host, redact
 from expcheck.scenario import ScenarioConfig, cleanup_warning, count_events_sent, default_sdk_factory, post_events, run_scenario, send_canary
 
 DEFAULT_SERVER = "http://localhost:8000"
@@ -41,6 +53,19 @@ exit codes:
   0  every hop passed (self-test: every fault was caught)
   1  a hop failed (self-test: a fault was missed, or the control run failed)
   2  a hop could not be judged, or the run could not start or finish (0 with --allow-skip when only skips)
+"""
+
+INSPECT_HELP = """\
+environment:
+  EXPCHECK_TOKEN        API token (required; never an argument). Self-hosted: a user token. Flagsmith Cloud:
+                        an organisation API key (Organisation Settings > API Access), which is an admin credential.
+  EXPCHECK_ENVIRONMENT  the environment's key from the SDK Keys page (default for --environment)
+  EXPCHECK_SERVER       default for --server
+
+exit codes:
+  0  no rule found an error (warnings and notes do not change it)
+  1  at least one rule found an error
+  2  the experiment could not be read, or the request was refused
 """
 
 
@@ -76,6 +101,12 @@ def _seconds(text: str) -> float:
     return value
 
 
+def _experiment_id(text: str) -> int:
+    if not (text.isascii() and text.isdigit() and int(text) >= 1):
+        raise argparse.ArgumentTypeError("must be a whole number from 1 up (the experiment's id)")
+    return int(text)
+
+
 def _parser() -> argparse.ArgumentParser:
     raw = argparse.RawDescriptionHelpFormatter
     parser = argparse.ArgumentParser(prog="expcheck", description="Check the Flagsmith Experimentation pipeline end to end.", allow_abbrev=False)
@@ -101,6 +132,20 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--allow-remote", action="append", metavar="HOST", help="allow writes to this one non-local host (repeatable); Flagsmith Cloud is never allowed")
     run.add_argument("--allow-skip", action="store_true", help="exit 0 when hops were skipped but none failed")
     run.add_argument("--json", action="store_true", help="print the report as JSON on stdout")
+    inspect = commands.add_parser(
+        "inspect", help="read one real experiment and name what is wrong with it (GET only)",
+        description="Read an experiment, its metrics, its warehouse and its latest results, then judge them with nine rules (R1 to R9) "
+        "taken from the documentation's troubleshooting list. It sends no traffic and changes nothing: it only compares what the platform "
+        "reports with what the documentation says has to be true. --refresh adds the platform's own refresh requests, on a local instance only.",
+        epilog=INSPECT_HELP, formatter_class=raw, allow_abbrev=False,
+    )  # fmt: skip
+    inspect.add_argument("--environment", metavar="KEY", help="the environment's key (default: $EXPCHECK_ENVIRONMENT)")
+    inspect.add_argument("--server", metavar="URL", help=f"Flagsmith API to read (default: $EXPCHECK_SERVER or {DEFAULT_SERVER}); Flagsmith Cloud is https://api.flagsmith.com")
+    inspect.add_argument("--experiment", type=_experiment_id, metavar="ID", help="which experiment (default: the only running one)")
+    inspect.add_argument("--refresh", action="store_true", help="ask the platform to recompute results and exposures first (local instances only; the platform allows one request per 5 minutes)")
+    inspect.add_argument("--api-key", action="store_true", help="send the token as an organisation API key ('Api-Key'); always the case on flagsmith.com")
+    inspect.add_argument("--allow-remote", action="append", metavar="HOST", help="allow --refresh on this one non-local host (repeatable); Flagsmith Cloud is never allowed")
+    inspect.add_argument("--json", action="store_true", help="print the findings as JSON on stdout")
     return parser
 
 
@@ -163,6 +208,59 @@ def _notes(cfg: ScenarioConfig, obs) -> list[str]:
     return notes
 
 
+def _read_hint(status: int | None) -> str:
+    if status is None:
+        return "Check --server and that the instance is reachable."
+    if status == 401:
+        return "Check EXPCHECK_TOKEN (on another host than flagsmith.com, --api-key sends it as an organisation API key)."
+    if status == 403:
+        return "The token was accepted but is not an environment admin; every experiment route needs that, GET included."
+    if status == 404:
+        return "Check --environment (the environment's key from the SDK Keys page) and --server."
+    return f"The REST shape may have changed: expcheck was tested against Flagsmith {TESTED_SERVER_VERSION}."
+
+
+def _refresh_note(refresh: Mapping[str, int]) -> str:
+    said = {202: "requested", 400: "refused (the experiment is not running, or its result is final)", 429: "throttled (one request per 5 minutes)"}
+    parts = ", ".join(f"{name} {said.get(code, f'HTTP {code}')}" for name, code in refresh.items())
+    return f"refresh: {parts}. The platform computes in the background: run inspect again in a minute or two to read the new numbers."
+
+
+def _inspect(args: argparse.Namespace, api_factory: Callable[..., FlagsmithApi], env: Mapping[str, str], out: TextIO, err: TextIO) -> int:
+    token = env.get("EXPCHECK_TOKEN", "").strip()
+    env_key = (args.environment or env.get("EXPCHECK_ENVIRONMENT") or "").strip()
+    server = (args.server or env.get("EXPCHECK_SERVER") or DEFAULT_SERVER).rstrip("/")
+    allow_remote = tuple(args.allow_remote or ())
+    secrets = [token, env_key]
+    try:
+        if not token:
+            raise UsageError("EXPCHECK_TOKEN is not set. Put the API token in that environment variable; it is never read from an argument.")
+        if not env_key:
+            raise UsageError("no environment key. Pass --environment KEY or set EXPCHECK_ENVIRONMENT (the key on the environment's SDK Keys page).")
+        if args.refresh:
+            check_write_target(server, allow_remote)  # refuse before reading anything; the client checks again on every write
+        scheme = "Api-Key" if args.api_key or is_cloud_host(server) else "Token"
+        api = api_factory(server, token, read_only=not args.refresh, scheme=scheme, allow_remote=allow_remote)
+        snap = collect_snapshot(api, env_key, args.experiment, refresh=args.refresh)
+        version = api.server_version()
+    except (UsageError, SelectionError) as exc:
+        print(f"error: {redact(str(exc), secrets)}", file=err)
+        return 2
+    except SafetyError as exc:
+        print(f"refused: {redact(str(exc), secrets)}", file=err)
+        return 2
+    except AdapterMismatch as exc:
+        print(f"could not read the experiment: {redact(str(exc), secrets)}", file=err)
+        print(_read_hint(exc.status), file=err)
+        return 2
+    findings = inspect_findings(snap, snap.taken_at)
+    render = render_inspect_json if args.json else render_inspect
+    print(render(snap, findings, server, version, secrets), file=out)
+    if snap.refresh:
+        print(_refresh_note(snap.refresh), file=err)
+    return inspect_exit_code(findings)
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -181,6 +279,8 @@ def main(
     out = sys.stdout if out is None else out
     err = sys.stderr if err is None else err
     args = parse_args(argv)
+    if args.command == "inspect":
+        return _inspect(args, api_factory, env, out, err)
     selftest = _selftest(args)
     try:
         cfg = build_config(args, env)
