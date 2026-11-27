@@ -11,6 +11,16 @@ A one-page education-loan calculator: type five numbers, see the monthly EMI and
 
 Result, read once at Sat 2026-11-28 18:00 IST: [[FILL: one sentence copied from the folder README, with its numbers or an honest "not enough identities yet"]]. Setup steps, the full result and the limits: [loan-reality-check/README.md](loan-reality-check/README.md).
 
+Quick run (Python 3.11). Without a Flagsmith key the app serves the blank page and sends nothing; the Flagsmith dashboard steps for a real run are in the folder README's [Run it](loan-reality-check/README.md#run-it):
+
+```
+cd loan-reality-check
+python -m venv .venv
+. .venv/bin/activate                                  # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+python -m flask --app app run --port 5000             # then open http://127.0.0.1:5000/
+```
+
 ## expcheck: does Flagsmith Experimentation count what your app sent? (Track 03)
 
 An experiment that records nothing looks the same as one waiting for visitors. `expcheck` sends traffic whose answer it already knows through a disposable experiment on a self-hosted Flagsmith, using the real Python SDK, and compares what the platform counted with what was sent. A mismatch is named: the hop that broke and, where the docs' troubleshooting list has an item for it, that item.
@@ -30,6 +40,10 @@ Real outputs, the findings and the limits: [expcheck/README.md](expcheck/README.
 - **Track 01, the experiment:** Flagsmith Cloud (Free plan), experiment "Loan prefill (Production)", metric `First calculation` (event `first_calculation`, Occurrence, higher is better), managed warehouse.
 - **Track 01, the SDK:** Python `flagsmith` 6.7.0 in `loan-reality-check/app.py`: `get_experiment_flag` reads the flag and records the exposure, `track_event` sends the conversion, `flush_events` runs inside each request. Wiring excerpt: [folder README](loan-reality-check/README.md#how-this-uses-flagsmith).
 - **Track 03:** self-hosted Flagsmith (upstream's four-service Docker Compose file, image pinned to 2.295.2), the Experiments REST API and the same Python SDK path: [expcheck/README.md](expcheck/README.md#how-this-uses-flagsmith).
+
+## AI tools used
+
+Claude Code (Anthropic's coding agent) built both parts from the author's instructions, one session per folder: the Flask app in `loan-reality-check/`, the `expcheck` tool in `expcheck/`, and drafts of the READMEs. It also read Flagsmith's documentation and source code to check facts. It had no access to the Flagsmith Cloud account: the author did every dashboard step there, launched the experiment, sent the link to the group chats and read the numbers off the dashboard. The Track 01 details are in [loan-reality-check/README.md](loan-reality-check/README.md#ai-tools-used).
 
 ## Simulated data
 

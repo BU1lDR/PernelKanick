@@ -9,6 +9,25 @@ A one-page education-loan cost calculator that carries one real A/B test in Flag
 
 **Live:** https://loan-reality-check.onrender.com/ . Opening it enrols you, anonymously, in the running experiment. Please do not point scripted traffic at it; use a local copy and your own Flagsmith environment (see "Run it").
 
+## Quick start
+
+Python 3.11 (tested on 3.11.9). Without a Flagsmith key the app still runs: it serves the blank page, sends nothing, and `python test_app.py` passes its 25 checks. With the client-side key of a Development environment that holds the flag and the metric (dashboard steps: [Run it](#run-it)) it joins an experiment.
+
+```
+cd loan-reality-check
+python -m venv .venv
+. .venv/bin/activate                                  # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+export FLAGSMITH_ENVIRONMENT_KEY=<Development key>    # optional; PowerShell: $env:FLAGSMITH_ENVIRONMENT_KEY = "<key>"
+python -m flask --app app run --port 5000             # then open http://127.0.0.1:5000/
+```
+
+How Flagsmith is used, in four lines (the table, the code excerpt and the wiring risks: [How this uses Flagsmith](#how-this-uses-flagsmith)):
+- A multivariate flag `loan_prefill` (control `blank`, variation `prefilled`, split 50/50) decides which page a visitor gets.
+- The Python SDK's `get_experiment_flag` reads it once per page load and records the exposure.
+- `track_event("first_calculation")`, sent under the same visitor id when the visitor presses Calculate, is the conversion.
+- Flagsmith Experimentation compares the two arms. Delete Flagsmith and every visitor gets the blank page.
+
 ## The test
 
 > Visitors who land with a worked example already in the inputs press Calculate more often than visitors who land on blank inputs.
@@ -208,6 +227,10 @@ Everything in this section is SIMULATED traffic in the Development environment, 
 - `FLAGSMITH_ENVIRONMENT_KEY` is the Production client-side key, set in Render's environment. No key is in this repository.
 - Free instances sleep after 15 idle minutes, so an UptimeRobot monitor sends `HEAD /healthz` every 5 minutes. `/healthz` never calls Flagsmith, so the monitor enrols nobody.
 - Auto-deploy is off; a deploy happens only through Render's Manual Deploy button.
+
+## AI tools used
+
+Claude Code (Anthropic's coding agent) wrote this folder's code and tests (`app.py`, `test_app.py`, `rehearse.py`) and drafted this README, working from the author's instructions, and it read Flagsmith's documentation and source code to check facts. It had no access to the Flagsmith account: the author created the flag, metric and experiment in the dashboard, launched the experiment, sent the link to the group chats and read every number off the dashboard. The topic, the hypothesis and the two arms were chosen or approved by the author before launch, and the rule for reading the result was written down before launch.
 
 ## Licence
 
