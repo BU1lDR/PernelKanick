@@ -1,12 +1,41 @@
 # expcheck
 
+**Is your Flagsmith experiment empty because nobody has visited yet, or because the pipeline is broken? `expcheck` tells you which, and names the hop that broke.**
+
 A ground-truth verifier for Flagsmith Experimentation. It sends traffic whose answer it already knows through a disposable experiment on a self-hosted Flagsmith, using the real Python SDK, then compares what the platform counted with what was sent. When a number is wrong it names the hop that broke and, where the docs' troubleshooting list has an item for it, that item.
 
 Built for Track 03 (build on open source Flagsmith) of the Toggle Wars hackathon. Tested against Flagsmith server 2.295.2 and the `flagsmith` Python SDK 6.7.0. Experimentation is in beta upstream: see "Limitations".
 
+This is what a broken pipeline looks like to it. `expcheck run --inject F1` plants one fault on purpose: the experiment's metric listens for `Calc_Done` while the app sends `calc_done`. Flagsmith ignores such an event without an error. `expcheck` names it:
+
+```
+server http://localhost:8000   flagsmith 2.295.2
+scenario known-lift   N=400   control 20% / treatment 35%   inject F1
+ PASS instance      API reachable, token valid, server 2.295.2
+ PASS warehouse     connected (flagsmith_database)
+ PASS setup         option keys ok, metric Calc_Done, experiment running
+ PASS evaluation    400/400 identities enrolled (control 208, treatment 192)
+ PASS transport     sent 400 exposures + 109 conversions + 1 canary, warehouse saw 510, canary rejected=0
+ FAIL metric-name   metric listens for "Calc_Done"; warehouse has "calc_done" (510 events)
+                    Event names must match exactly, case included. Rename the metric's event or the
+                    tracked event so both read the same.
+                    (docs: run-an-experiment, troubleshooting item 6)
+ PASS compute       as_of advanced in 1.0 s
+ SKIP attribution   blocked by metric-name
+ SKIP stats         blocked by metric-name
+result: FAIL (6/9 passed, 1 failed, 2 skipped)   32 s   exit 1
+```
+
 ## The problem
 
-Experimentation fails quietly. The docs say so themselves ([Run an experiment, Troubleshooting](https://docs.flagsmith.com/experimentation/run-an-experiment)):
+A Flagsmith experiment shows a number only if four things work, in this order:
+
+1. The app asks Flagsmith which variant a visitor gets. That call also records an exposure (this visitor saw this variant).
+2. When the visitor does the thing you measure, the app sends an event named like the metric: a conversion.
+3. The events reach the warehouse (on a self-hosted stack, the Flagsmith database).
+4. A background worker, the task processor, counts exposures and conversions per variant and computes the lift, its interval and the chance to win.
+
+Each step can fail without an error on screen. The docs say so themselves ([Run an experiment, Troubleshooting](https://docs.flagsmith.com/experimentation/run-an-experiment)):
 
 > The SDKs skip events silently rather than throw.
 
@@ -44,6 +73,20 @@ result: PASS (9/9)   32 s   exit 0
 ```
 
 A run makes 22 REST calls to the Flagsmith API from `expcheck` itself, evaluates 400 identities through the SDK, sends about 510 events (400 exposures, about 110 conversions and one canary; the identities fall into the two arms at random, so the counts move by a few from run to run) and takes about 32 s (`docs/runs/run-pass.json` is a second run of the same scenario). It creates a disposable organisation `expcheck_<id>` and deletes it at the end. `--keep` leaves it: sign in at http://localhost:8000 with the email and password from `./.expcheck.env`, open the organisation, then Experiments, then the experiment. Its Results page shows the same figures the last two hops read from the API (exposures and conversions per arm, the lift with its interval, the chance to win); on one kept run the dashboard and the API gave the same numbers. Exit code: 0 every hop passed, 1 a hop failed, 2 `expcheck` could not judge or could not run. `--json` prints the same report as JSON.
+
+## Configuration
+
+`compose.yml` publishes the API and dashboard on port 8000 and the task processor on 8001; both ports must be free. Settings come from environment variables or flags, and a flag wins. The token is never an argument.
+
+| Environment variable | Flag | Meaning | Default |
+|---|---|---|---|
+| `EXPCHECK_TOKEN` | none | API token of the instance under test | the token `expcheck bootstrap` saved in `./.expcheck.env` (local server only) |
+| `EXPCHECK_SERVER` | `--server` | the Flagsmith API to test | `http://localhost:8000` |
+| `EXPCHECK_EVENTS_URL` | `--events-url` | where the SDK sends events | `<server>/api/` |
+| `EXPCHECK_COMPOSE_FILE` | `--compose-file` | the compose file that runs the instance; fault F8 and `--inject all` stop and start its task processor | none |
+| `EXPCHECK_ENVIRONMENT` | `--environment` | `inspect` only: the environment's key from the SDK Keys page | none |
+
+The flags of `run` you will use most: `--n` (identities, 1 to 10000, default 400), `--control-rate` (default 0.20) with `--treatment-rate` (default 0.35) or `--aa` (the same rate in both arms), `--timeout` (seconds to wait for the computation, default 90), `--inject`, `--keep` and `--json`. `expcheck run --help` lists them all. `pip install -e .` also installs the two dependencies: `requests` and the `flagsmith` Python SDK (6.3 up to, not including, 7).
 
 ## How this uses Flagsmith
 
@@ -101,27 +144,7 @@ self-test   N=400   control 20% / treatment 35%
 result: caught 10/10   390 s   exit 0
 ```
 
-Three single-fault runs, as the user sees them. F1, a metric that listens for `Calc_Done` while the app sends `calc_done`:
-
-```
-server http://localhost:8000   flagsmith 2.295.2
-scenario known-lift   N=400   control 20% / treatment 35%   inject F1
- PASS instance      API reachable, token valid, server 2.295.2
- PASS warehouse     connected (flagsmith_database)
- PASS setup         option keys ok, metric Calc_Done, experiment running
- PASS evaluation    400/400 identities enrolled (control 208, treatment 192)
- PASS transport     sent 400 exposures + 109 conversions + 1 canary, warehouse saw 510, canary rejected=0
- FAIL metric-name   metric listens for "Calc_Done"; warehouse has "calc_done" (510 events)
-                    Event names must match exactly, case included. Rename the metric's event or the
-                    tracked event so both read the same.
-                    (docs: run-an-experiment, troubleshooting item 6)
- PASS compute       as_of advanced in 1.0 s
- SKIP attribution   blocked by metric-name
- SKIP stats         blocked by metric-name
-result: FAIL (6/9 passed, 1 failed, 2 skipped)   32 s   exit 1
-```
-
-F10, events the server drops. The SDK counts any reply below HTTP 400 as delivered and never reads the body, so these vanish without a log line; `expcheck` posts a canary batch directly and reads the reply:
+Two more single-fault runs, as the user sees them (F1 is at the top of this page). F10, events the server drops. The SDK counts any reply below HTTP 400 as delivered and never reads the body, so these vanish without a log line; `expcheck` posts a canary batch directly and reads the reply:
 
 ```
 server http://localhost:8000   flagsmith 2.295.2
@@ -240,6 +263,14 @@ What the runs showed on 2.295.2. The evidence for each is in [docs/SPIKE.md](doc
 - Writes are limited to `localhost`, `127.0.0.1`, `::1` and `host.docker.internal`; another host needs `--allow-remote <host>`, and `flagsmith.com` is never written.
 - Sample size: the platform shows no interval until every arm has 50 identities and 5 conversions, so the default is 400 identities.
 
+## Not built yet
+
+- A second SDK path (Node or JavaScript), so the transport hop is also checked against another buffer. `run` uses the Python SDK only.
+- A packaged GitHub Action. For now, copy the steps above.
+- A PyPI release. For now, install from a clone with `pip install -e .`.
+
 ## Licence and credits
+
+Team **PernelKanick**, a solo entry. The root README of this repository covers the whole entry.
 
 MIT, see `LICENSE`. `compose.yml` is the `docker-compose.yml` of [Flagsmith/flagsmith](https://github.com/Flagsmith/flagsmith) at v2.295.2 (BSD-3-Clause, Copyright (c) Flagsmith Ltd) with one change: the image tag is pinned.
