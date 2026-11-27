@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 import requests
 
-from expcheck.api import AdapterMismatch, register_user
+from expcheck.api import AdapterMismatch, Registration, register_user
 from expcheck.bootstrap import TOKEN_FILE, bootstrap, read_token, write_token
 from expcheck.cli import main
 from expcheck.safety import SafetyError
@@ -15,6 +15,8 @@ from tests.unit.fake_session import FakeResponse, FakeSession, fixture
 SERVER = "http://localhost:8000"
 NEW = "tok-new-0123456789"
 OLD = "tok-old-0123456789"
+EMAIL = "expcheck_0a1b2c3d4e@example.com"
+PASSWORD = "Pw-0123456789abcdef-Aa1!"
 
 
 def registration_session() -> FakeSession:
@@ -24,16 +26,23 @@ def registration_session() -> FakeSession:
 # ---- the one REST call -----------------------------------------------------------------------------
 
 
-def test_register_user_posts_one_registration_and_returns_the_token():
+def test_register_user_posts_one_registration_and_returns_the_token_and_the_login():
     session = registration_session()
-    token = register_user(SERVER, session=session)
+    reg = register_user(SERVER, session=session)
     (call,) = session.calls
-    assert token == fixture("register")["response"]["key"]
+    assert reg.token == fixture("register")["response"]["key"]
     assert (call.method, call.url) == ("POST", SERVER + "/api/v1/auth/users/")
     assert "Authorization" not in call.headers  # a header with no credentials makes the platform answer 401 before it looks at the route
     body = call.json
     assert body["email"].startswith("expcheck_") and body["email"].endswith("@example.com")
     assert body["password"] == body["re_password"] and len(body["password"]) >= 24
+    assert (reg.email, reg.password) == (body["email"], body["password"])  # the login that was sent is the login handed back
+
+
+def test_a_registration_shows_neither_the_token_nor_the_password_when_printed():
+    reg = register_user(SERVER, session=registration_session())
+    shown = repr(reg) + str(reg)
+    assert reg.token not in shown and reg.password not in shown
 
 
 def test_register_user_is_a_different_user_every_time():
@@ -141,6 +150,20 @@ def test_write_token_replaces_the_file_and_a_reader_gets_the_token_back(tmp_path
     assert read_token(path) == NEW
 
 
+def test_write_token_with_a_login_adds_it_after_the_token_with_lf_line_ends(tmp_path):
+    path = str(tmp_path / ".expcheck.env")
+    write_token(NEW, path, EMAIL, PASSWORD)
+    assert Path(path).read_bytes() == f"EXPCHECK_TOKEN={NEW}\nEXPCHECK_EMAIL={EMAIL}\nEXPCHECK_PASSWORD={PASSWORD}\n".encode()
+    assert read_token(path) == NEW  # the login lines do not disturb the token reader
+
+
+def test_a_token_written_over_a_login_file_leaves_no_login_behind(tmp_path):
+    path = str(tmp_path / ".expcheck.env")
+    write_token(OLD, path, EMAIL, PASSWORD)
+    write_token(NEW, path)
+    assert Path(path).read_bytes() == f"EXPCHECK_TOKEN={NEW}\n".encode()
+
+
 def test_read_token_treats_a_file_it_cannot_decode_as_holding_no_token(tmp_path):
     path = tmp_path / ".expcheck.env"
     path.write_bytes("EXPCHECK_TOKEN=abc".encode("utf-16"))  # what `echo ... > file` makes in Windows PowerShell 5
@@ -166,7 +189,7 @@ class Server:
         self.registered.append((server, tuple(allow_remote)))
         if self.fails:
             raise self.fails
-        return self.registers
+        return Registration(self.registers, EMAIL, PASSWORD)
 
 
 def run_bootstrap(tmp_path, server: Server, url=SERVER, allow_remote=()):
@@ -181,8 +204,14 @@ def test_bootstrap_registers_and_writes_the_token_without_printing_it(tmp_path):
     code, out, err, path = run_bootstrap(tmp_path, server)
     assert code == 0 and read_token(path) == NEW
     assert "bootstrapped" in out and SERVER in out and ".expcheck.env" in out
-    assert NEW not in out + err
+    assert NEW not in out + err and PASSWORD not in out + err
     assert server.registered == [(SERVER, ())]
+
+
+def test_bootstrap_saves_the_dashboard_login_beside_the_token_and_says_where(tmp_path):
+    code, out, err, path = run_bootstrap(tmp_path, Server())
+    assert Path(path).read_text(encoding="utf-8").splitlines() == [f"EXPCHECK_TOKEN={NEW}", f"EXPCHECK_EMAIL={EMAIL}", f"EXPCHECK_PASSWORD={PASSWORD}"]
+    assert "sign in" in out and "dashboard" in out and "email and password" in out
 
 
 def test_bootstrap_is_idempotent_when_the_instance_still_accepts_the_token(tmp_path):
@@ -261,7 +290,7 @@ def test_the_bootstrap_command_registers_and_writes_the_file_in_the_working_dire
     monkeypatch.chdir(tmp_path)
     server = Server()
     code, out, err = call("bootstrap", "--server", SERVER, api_factory=server.api_factory, register=server.register, env={})
-    assert code == 0 and read_token(str(tmp_path / ".expcheck.env")) == NEW and NEW not in out + err
+    assert code == 0 and read_token(str(tmp_path / ".expcheck.env")) == NEW and NEW not in out + err and PASSWORD not in out + err
 
 
 def test_the_bootstrap_command_takes_the_server_from_the_environment(tmp_path, monkeypatch):

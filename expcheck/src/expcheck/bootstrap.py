@@ -2,7 +2,8 @@
 
 The stock stack lets anyone register, and the registration answer carries the token, so this is one REST call:
 no login, no docker, no dashboard. `run` and `inspect` read the file when EXPCHECK_TOKEN is not set.
-The token is never printed.
+The file also holds the user's email and password, so the organisation that `run --keep` leaves behind
+can be opened in the dashboard. Neither the token nor the password is ever printed.
 """
 
 from __future__ import annotations
@@ -10,7 +11,7 @@ from __future__ import annotations
 import os
 from typing import Callable, Sequence, TextIO
 
-from expcheck.api import AdapterMismatch
+from expcheck.api import AdapterMismatch, Registration
 from expcheck.safety import SafetyError, check_write_target
 
 TOKEN_FILE = ".expcheck.env"
@@ -32,17 +33,18 @@ def read_token(path: str = TOKEN_FILE) -> str | None:
     return None
 
 
-def write_token(token: str, path: str = TOKEN_FILE) -> None:
-    """Replace the file with the token, readable by the owner only. LF line ends, so a shell can `source` it."""
+def write_token(token: str, path: str = TOKEN_FILE, email: str = "", password: str = "") -> None:
+    """Replace the file with the token (and the dashboard login, when both are given), readable by the owner only. LF line ends, so a shell can `source` it."""
+    lines = [f"{KEY}={token}"] + ([f"EXPCHECK_EMAIL={email}", f"EXPCHECK_PASSWORD={password}"] if email and password else [])
     with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8", newline="\n") as f:
-        f.write(f"{KEY}={token}\n")
+        f.write("\n".join(lines) + "\n")
 
 
 def bootstrap(
     server: str,
     allow_remote: Sequence[str],
     api_factory: Callable[..., object],
-    register: Callable[..., str],
+    register: Callable[..., Registration],
     out: TextIO,
     err: TextIO,
     path: str = TOKEN_FILE,
@@ -54,7 +56,7 @@ def bootstrap(
         if saved and api_factory(server, saved, read_only=True).probe()[0] == 200:
             print(f"already bootstrapped: {path} holds a token that {server} accepts. Nothing changed.", file=out)
             return 0
-        token = register(server, allow_remote)
+        user = register(server, allow_remote)
     except SafetyError as exc:
         print(f"refused: {exc}", file=err)
         return 2
@@ -63,9 +65,13 @@ def bootstrap(
         print("Check --server and that the instance is up (docker compose up -d --wait)." if exc.status is None else HINT, file=err)
         return 2
     try:
-        write_token(token, path)
+        write_token(user.token, path, user.email, user.password)
     except OSError as exc:
         print(f"could not write {path}: {exc}", file=err)
         return 2
-    print(f"bootstrapped: a new user on {server} owns the token now in {path}; the token is never printed. run and inspect read it when EXPCHECK_TOKEN is not set (local servers only).", file=out)
+    print(
+        f"bootstrapped: a new user on {server} owns the token now in {path}; the token is never printed. run and inspect read it when EXPCHECK_TOKEN is not set (local servers only).\n"
+        f"To look at an organisation that `run --keep` leaves behind, sign in to the dashboard at {server} with the email and password in the same file.",
+        file=out,
+    )
     return 0

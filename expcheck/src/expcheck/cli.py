@@ -18,7 +18,7 @@ from dataclasses import replace
 from typing import Callable, Mapping, Sequence, TextIO
 
 from expcheck import __version__
-from expcheck.api import TESTED_SERVER_VERSION, AdapterMismatch, FlagsmithApi, register_user
+from expcheck.api import TESTED_SERVER_VERSION, AdapterMismatch, FlagsmithApi, Registration, register_user
 from expcheck.bootstrap import bootstrap, read_token
 from expcheck.compose import ComposeControl, restore_hint
 from expcheck.diagnose import evaluate_hops
@@ -299,7 +299,7 @@ def main(
     canary=send_canary,
     compose_factory: Callable[[str], ComposeControl] = ComposeControl,
     ingest=post_events,
-    register: Callable[..., str] = register_user,
+    register: Callable[..., Registration] = register_user,
     env: Mapping[str, str] | None = None,
     out: TextIO | None = None,
     err: TextIO | None = None,

@@ -26,7 +26,7 @@ expcheck bootstrap
 expcheck run
 ```
 
-`compose.yml` is the stock four-service Flagsmith stack with the image pinned to 2.295.2. `expcheck bootstrap` registers a throwaway user on that local instance and saves its token in `./.expcheck.env` (git-ignored, never printed); `expcheck run` reads it from the folder where you ran `bootstrap`. This is a real run:
+`compose.yml` is the stock four-service Flagsmith stack with the image pinned to 2.295.2. `expcheck bootstrap` registers a throwaway user on that local instance and saves its token and its dashboard login (an email and a password) in `./.expcheck.env` (git-ignored; the token and the password are never printed); `expcheck run` reads the token from the folder where you ran `bootstrap`. This is a real run:
 
 ```
 server http://localhost:8000   flagsmith 2.295.2
@@ -43,7 +43,7 @@ scenario known-lift   N=400   control 20% / treatment 35%
 result: PASS (9/9)   32 s   exit 0
 ```
 
-A run makes 22 REST calls to the Flagsmith API from `expcheck` itself, evaluates 400 identities through the SDK, sends about 510 events (400 exposures, about 110 conversions and one canary; the identities fall into the two arms at random, so the counts move by a few from run to run) and takes about 32 s (`docs/runs/run-pass.json` is a second run of the same scenario). It creates a disposable organisation `expcheck_<id>` and deletes it at the end; `--keep` leaves it so you can open the dashboard and compare the numbers. Exit code: 0 every hop passed, 1 a hop failed, 2 `expcheck` could not judge or could not run. `--json` prints the same report as JSON.
+A run makes 22 REST calls to the Flagsmith API from `expcheck` itself, evaluates 400 identities through the SDK, sends about 510 events (400 exposures, about 110 conversions and one canary; the identities fall into the two arms at random, so the counts move by a few from run to run) and takes about 32 s (`docs/runs/run-pass.json` is a second run of the same scenario). It creates a disposable organisation `expcheck_<id>` and deletes it at the end. `--keep` leaves it: sign in at http://localhost:8000 with the email and password from `./.expcheck.env` to look at it in the dashboard. Exit code: 0 every hop passed, 1 a hop failed, 2 `expcheck` could not judge or could not run. `--json` prints the same report as JSON.
 
 ## How this uses Flagsmith
 

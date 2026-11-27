@@ -435,10 +435,19 @@ class FlagsmithApi:
 REGISTER_PATH = "/api/v1/auth/users/"
 
 
-def register_user(base_url: str, allow_remote: Sequence[str] = (), session: requests.Session | None = None, timeout: float = 30.0) -> str:
-    """Register a throwaway user on an instance that allows self-registration (the stock stack does) and return its token.
+@dataclass(frozen=True)
+class Registration:
+    """A throwaway user: its API token, and the login that opens the same account in the dashboard. Neither secret shows in a repr."""
 
-    The password is random, sent once and never kept: the user exists only to own expcheck's token.
+    token: str = field(repr=False)
+    email: str
+    password: str = field(repr=False)
+
+
+def register_user(base_url: str, allow_remote: Sequence[str] = (), session: requests.Session | None = None, timeout: float = 30.0) -> Registration:
+    """Register a throwaway user on an instance that allows self-registration (the stock stack does).
+
+    The password is random and local to this call; it comes back with the token so that `bootstrap` can save the dashboard login too.
     No Authorization header goes out, because a header without valid credentials is answered 401 before the route is looked at.
     """
     base = _root(base_url)
@@ -452,6 +461,6 @@ def register_user(base_url: str, allow_remote: Sequence[str] = (), session: requ
     if resp.status_code != 201:
         raise AdapterMismatch(REGISTER_PATH, resp.status_code, redact(resp.text, [password])[:200])
     try:
-        return resp.json()["key"]  # the registration answer carries the user's token, so no login call follows
+        return Registration(resp.json()["key"], body["email"], password)  # the registration answer carries the user's token, so no login call follows
     except (ValueError, KeyError, TypeError):
         raise AdapterMismatch(REGISTER_PATH, resp.status_code, "the answer has no token") from None
