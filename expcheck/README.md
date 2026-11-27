@@ -74,6 +74,10 @@ result: PASS (9/9)   32 s   exit 0
 
 A run makes 22 REST calls to the Flagsmith API from `expcheck` itself, evaluates 400 identities through the SDK, sends about 510 events (400 exposures, about 110 conversions and one canary; the identities fall into the two arms at random, so the counts move by a few from run to run) and takes about 32 s (`docs/runs/run-pass.json` is a second run of the same scenario). It creates a disposable organisation `expcheck_<id>` and deletes it at the end. `--keep` leaves it: sign in at http://localhost:8000 with the email and password from `./.expcheck.env`, open the organisation, then Experiments, then the experiment. Its Results page shows the same figures the last two hops read from the API (exposures and conversions per arm, the lift with its interval, the chance to win); on one kept run the dashboard and the API gave the same numbers. Exit code: 0 every hop passed, 1 a hop failed, 2 `expcheck` could not judge or could not run. `--json` prints the same report as JSON.
 
+![Results page of the Flagsmith dashboard for a kept run: 196 and 204 exposures, occurrence rates 19.9% and 34.8%, lift +74.9%, credible interval 15.7% to 134.2%, chance to be best 99%](docs/img/dashboard-results.png)
+
+Results page of a kept run (self-hosted 2.295.2; the traffic is synthetic, planted by `expcheck`). The results payload stored for this experiment holds the same figures: 196 and 204 identities, 39 and 71 conversions, lift 0.749, interval 0.157 to 1.342, chance to win 0.993.
+
 ## Configuration
 
 `compose.yml` publishes the API and dashboard on port 8000 and the task processor on 8001; both ports must be free. Settings come from environment variables or flags, and a flag wins. The token is never an argument.
