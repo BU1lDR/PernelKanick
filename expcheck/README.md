@@ -101,7 +101,7 @@ The flags of `run` you will use most: `--n` (identities, 1 to 10000, default 400
 
 ## What it checks: nine hops
 
-The expected numbers come from a ledger of what `expcheck` itself sent, never from the platform's own output. A hop that fails marks the hops that depend on it SKIP instead of printing a second, misleading error.
+The expected numbers come from a ledger of what `expcheck` itself sent (the variant the SDK was served for each identity, and which identities converted), never from what the platform stored or computed afterwards. A hop that fails marks the hops that depend on it SKIP instead of printing a second, misleading error.
 
 | Hop | Name | What is checked | Docs checklist item |
 |---|---|---|---|
@@ -259,6 +259,7 @@ What the runs showed on 2.295.2. The evidence for each is in [docs/SPIKE.md](doc
 
 - It verifies the pipeline, not your application's code. A flag read in one place and rendered in another, or a visitor ID your app changes between requests, is invisible to it: it uses its own SDK calls.
 - Python SDK only. Other SDKs buffer and flush differently.
+- `run` does not judge the split between the arms. The ledger takes each identity's variant as the SDK was served it, so a skewed allocation is shown (hop 4 prints the counts) but not failed. The sample ratio check lives in hop 9, only when the platform reports one (finding 3), and in `inspect` (R7).
 - Where it ran: the recorded outputs above come from one Windows 11 machine (Docker Desktop, Python 3.11). CI added the unit tests on Python 3.10 and 3.12 and the self-test on an Ubuntu runner with Python 3.12. `expcheck run` itself has not run on Python 3.10 or on macOS, and CI does not run the live pytest suite.
 - `run` exercises the self-hosted "Flagsmith database" warehouse only. Other warehouses and the Cloud managed warehouse are not written to; `inspect` can read an experiment on Cloud.
 - Beta: upstream changed the experimentation pipeline twice in the three weeks before this was written and releases about daily. `compose.yml` pins 2.295.2, every report prints the server version it ran against, and CI runs `latest` as a canary that may go red.
