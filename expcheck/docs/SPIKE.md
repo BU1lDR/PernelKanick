@@ -1,6 +1,6 @@
 # T0 spike: what the stock Flagsmith stack actually does
 
-Recorded 2026-11-26 against a local, disposable, unmodified Flagsmith stack. Nothing here touches Flagsmith Cloud.
+Recorded 2026-11-26 against a local, disposable, unmodified Flagsmith stack. Rows 1 to 24 never touch Flagsmith Cloud; row 25 is a later, read-only check on Cloud (2026-11-27).
 Every row names its evidence: a file in `../fixtures/` (a real recording, secrets masked) or the source line it was read from.
 "Source" rows were read in the running container (`/app/...`) and NOT all confirmed by a run; they are marked.
 
@@ -39,6 +39,7 @@ Every row names its evidence: a file in `../fixtures/` (a real recording, secret
 | 22 | `complete` | On 2.295.2 `POST .../experiments/<id>/complete/` without a body is 400 `{"rollout_decision":["This field is required."]}`; with `{"rollout_decision":"control"}` it is 200, `status: completed`, `ended_at` set. On 2.294.0 the body is ignored (source diff, not run). Send the body always. Refresh stays throttled for 5 minutes after the last request, completed or not. | `complete_no_body.json`, `complete_control.json` |
 | 23 | Cloud base URL and org-key header | `https://api.flagsmith.com/` and `Authorization: Api-Key <key>` (public docs; matches the local result in row 2). No Cloud call was made. | docs |
 | 24 | Time budget | Refresh request to numbers: 1.8 s locally (task processor running). | `results_after.json` |
+| 25 | Cloud read (2026-11-27, after the spike) | `expcheck inspect --server https://api.flagsmith.com` with a Free-plan organisation API key (`Authorization: Api-Key`, GET only) read one running experiment on Flagsmith Cloud, server 2.295.2 (the version of this table). Exit 0: warehouse connected (R1 did not fire), the results and exposures payloads parsed, one INFO note (R6, below the floors). The key was made for the check and revoked after it: the same command then answered HTTP 401 `{"detail":"Valid Master API Key not found."}` with exit 2, and the organisation's key list was empty. The output was read in the author's terminal and not saved as a file (`docs/runs/inspect-cloud.txt` holds a saved run if there is one). | screenshot, not in the repo |
 
 ## Verdict
 
