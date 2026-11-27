@@ -66,7 +66,7 @@ The expected numbers come from a ledger of what `expcheck` itself sent, never fr
 | 6 | metric-name | the metric's event name is among the stored events (case and near-misses are named) | 6 |
 | 7 | compute | the results and exposures computations finish (they run on the task processor) | not in the docs list |
 | 8 | attribution | per-arm identities and conversions equal what was sent | not in the docs list |
-| 9 | stats | the lift, interval and chance to win equal a recomputation from the platform's own counts | not in the docs list |
+| 9 | stats | the platform's lift, interval and chance to win equal a recomputation from the counts hop 8 proved right | not in the docs list |
 
 The docs' seven checklist items are: 1 warehouse connected, 2 user identified, 3 every variation has a key, 4 identity inside the rollout, 5 buffered events sent before exit, 6 event names match exactly, 7 timestamps inside the window. Hops 2 to 6 cover all seven; hops 7 to 9 check what the list does not.
 
@@ -206,6 +206,8 @@ result: errors 1, warnings 0, notes 1   exit 1
 
 `.github/workflows/expcheck.yml` in this repository defines the same flow: unit tests on Python 3.10 and 3.12, the self-test (`--inject all`) against the pinned server, and a non-blocking job against `latest` as a canary for upstream changes.
 
+Its first run on GitHub-hosted Ubuntu runners (2026-11-27) was green: the unit tests passed on Python 3.10 and 3.12 (640 passed, 16 live tests deselected), and the self-test caught 10 of 10 faults against the pinned server 2.295.2 (187 s) and against `latest` (263 s). `latest` resolved to 2.295.2 that day, so the canary has not yet met newer upstream code.
+
 ## Tests
 
 ```
@@ -230,7 +232,7 @@ What the runs showed on 2.295.2. The evidence for each is in [docs/SPIKE.md](doc
 
 - It verifies the pipeline, not your application's code. A flag read in one place and rendered in another, or a visitor ID your app changes between requests, is invisible to it: it uses its own SDK calls.
 - Python SDK only. Other SDKs buffer and flush differently.
-- Run on Python 3.11 only (Windows 11, Docker Desktop). 3.10 is the declared minimum and the CI workflow is the only place meant to exercise it.
+- Where it ran: the recorded outputs above come from one Windows 11 machine (Docker Desktop, Python 3.11). CI added the unit tests on Python 3.10 and 3.12 and the self-test on an Ubuntu runner with Python 3.12. `expcheck run` itself has not run on Python 3.10 or on macOS, and CI does not run the live pytest suite.
 - `run` exercises the self-hosted "Flagsmith database" warehouse only. Other warehouses and the Cloud managed warehouse are not written to; `inspect` can read an experiment on Cloud.
 - Beta: upstream changed the experimentation pipeline twice in the three weeks before this was written and releases about daily. `compose.yml` pins 2.295.2, every report prints the server version it ran against, and CI runs `latest` as a canary that may go red.
 - A slow machine can make the SDK's 3 s timeout retry a batch the server already stored. Hop 5 then reports `events_duplicated`. This happened once during development on a loaded machine; run it on an idle one.
