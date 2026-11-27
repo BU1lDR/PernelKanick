@@ -77,7 +77,7 @@ Extras:
 
 Delete the flag, or cut Flagsmith off, and the page visibly changes: the SDK's default handler serves `blank`, nobody sees the example, and nothing is tracked. The prefilled arm exists only because Flagsmith says so.
 
-The client-side environment key delivered both exposures and conversion events. Checked by counts in the SIMULATED Development run below: the dashboard showed 136 exposures and 60 conversions, equal to the 136 visits and 60 presses of Calculate that were made. The server-side key was not tried.
+The client-side environment key delivered both exposures and conversion events. Checked by counts in the two SIMULATED Development runs below: in the first the dashboard showed 136 exposures and 60 conversions, equal to the 136 visits and 60 presses of Calculate that were made; in the second its 196 and 204 exposures and its 28.1% and 48.5% rates equal the 55 of 196 and 99 of 204 that the app handed to Flagsmith. The server-side key was not tried.
 
 The wiring, copied from `app.py`:
 
@@ -159,9 +159,11 @@ With friends and family as the audience, supportive visitors lift the blank base
 
 Below 100 exposed identities no number can appear at all. With 100 identities both arms reach 50 only 8% of the time; with 120, 94.5%. The entry was planned to stand without a readable interval: working wiring, an honest "N of about 120", and the traffic still needed.
 
-## SIMULATED run (Development, not people)
+## SIMULATED runs (Development, not people)
 
-Everything in this section is SIMULATED traffic in the Development environment. It proves that the pipeline reads out; it says nothing about people.
+Everything in this section is SIMULATED traffic in the Development environment, through the Development client-side key only. It shows that the pipeline reads out; it says nothing about people. None of these visitors is in the Production experiment.
+
+### Run 1: A/A, no true difference
 
 - Experiment "Loan prefill (Development rehearsal)", rollout 100%, Control 50 / prefilled 50.
 - 130 scripted visitors from `rehearse.py` against the local app, each with a fresh cookie jar. Planted rate: 40% press Calculate in both arms, so it is an A/A run with no true difference. 59 of the 130 pressed Calculate; 64 saw the prefilled page.
@@ -170,6 +172,15 @@ Everything in this section is SIMULATED traffic in the Development environment. 
 - The dashboard's banner said "56% Winner Probability ... Consider rolling out prefilled to all users" on this A/A run. The banner is not the evidence; the interval is.
 - Split check by hand: |69 - 67| = 2 against a limit of 2 x sqrt(136) = 23. The dashboard showed no sample-ratio figure for this setup, so this check is manual: more than 2 x sqrt(N) apart is a problem.
 - A few more Development visits followed (two on the deployed instance while it still held the Development key, one smoke test); they are not in this reading.
+
+### Run 2: planted lift
+
+- Experiment "Loan prefill (Development, SIMULATED planted lift)", started 2026-11-27: same flag, same metric, same hypothesis sentence, rollout 100%, Control 50 / prefilled 50.
+- 400 scripted visitors from `rehearse.py`. Planted rates: 25% press Calculate on the blank page, 45% on the prefilled page, a true relative lift of +80%. The pressing decisions come from a fixed random seed; the arms come from Flagsmith. They went through the real `app.py` on a free local port, 18:02 to 18:06 IST on 2026-11-27, served by a small wrapper that is not in this repository: it refuses to start unless the experiment on the key is a Development one whose name says SIMULATED, and it wraps the app's two Flagsmith calls only to count them (they run unchanged). A read-only check of 20 identities ran first; it records no exposure.
+- What the app handed to Flagsmith: control 196 exposed, 55 pressed (28.1%); prefilled 204 exposed, 99 pressed (48.5%). Both rates sit about 3 points above the planted ones, which is sampling noise. `rehearse.py` reported 154 presses (55 + 99) and 204 example pages; no visitor fell back to the blank page and no warning was logged.
+- Reading (results as of 12:45 UTC, 18:15 IST, on 2026-11-27; exposures as of 12:44 UTC): 400 identities enrolled, lift +72.9%, 95% credible interval [27.0%, 118.9%], chance to be best shown as "> 99%" (the tile caps its display; the documented formula gives 99.9%), banner "> 99% Winner Probability Confirmed". Recomputing the interval with the documented formula from 196, 55, 204 and 99 gives the same figures. No sample-ratio warning: 196 against 204 is a difference of 8 against a limit of 2 x sqrt(400) = 40. The planted +80% lies inside the interval.
+- Under the reading rule above (both floors met, no sample-ratio warning, interval excludes zero) this is a win, for a difference that was put there on purpose. A calculation by simulation (10,000 random 50/50 splits, the dashboard's formula; not measured here) puts the chance of such a readout at about 97% for 400 visitors with these planted rates, so the run checks the wiring; it is not evidence about the method or about people.
+- The experiment was left running. Nothing else uses the Development key.
 
 ## Visitors and reach
 
