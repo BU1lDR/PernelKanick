@@ -1,5 +1,7 @@
 # expcheck
 
+[![CI](https://github.com/BU1lDR/PernelKanick/actions/workflows/expcheck.yml/badge.svg)](https://github.com/BU1lDR/PernelKanick/actions/workflows/expcheck.yml)
+
 **Is your Flagsmith experiment empty because nobody has visited yet, or because the pipeline is broken? `expcheck` tells you which, and names the hop that broke.**
 
 A ground-truth verifier for Flagsmith Experimentation. It sends traffic whose answer it already knows through a disposable experiment on a self-hosted Flagsmith, using the real Python SDK, then compares what the platform counted with what was sent. When a number is wrong it names the hop that broke and, where the docs' troubleshooting list has an item for it, that item.
@@ -45,10 +47,11 @@ The way out is a manual 7-item checklist and "To see why an event was skipped, t
 
 ## Quickstart
 
-You need Docker with compose v2 and Python 3.10 or newer. From a clone of this repository:
+You need Docker with compose v2, git and Python 3.10 or newer:
 
 ```
-cd expcheck
+git clone https://github.com/BU1lDR/PernelKanick.git
+cd PernelKanick/expcheck
 docker compose -f compose.yml up -d --wait
 pip install -e .
 expcheck bootstrap
@@ -233,7 +236,7 @@ result: errors 1, warnings 0, notes 1   exit 1
 
 `.github/workflows/expcheck.yml` in this repository defines the same flow: unit tests on Python 3.10 and 3.12, the self-test (`--inject all`) against the pinned server, and a non-blocking job against `latest` as a canary for upstream changes.
 
-Its first run on GitHub-hosted Ubuntu runners (2026-11-27) was green: the unit tests passed on Python 3.10 and 3.12 (640 passed, 16 live tests deselected), and the self-test caught 10 of 10 faults against the pinned server 2.295.2 (187 s) and against `latest` (263 s). `latest` resolved to 2.295.2 that day, so the canary has not yet met newer upstream code.
+Its first two runs on GitHub-hosted Ubuntu runners (2026-11-27 and 2026-11-28) were both green: the unit tests passed on Python 3.10 and 3.12 (644 passed, 16 live tests deselected, in the second run), and the self-test caught 10 of 10 faults against the pinned server 2.295.2 (175 to 187 s) and against `latest` (263 to 356 s). `latest` resolved to 2.295.2 both times, so the canary has not yet met newer upstream code.
 
 ## Tests
 
