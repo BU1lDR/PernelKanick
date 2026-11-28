@@ -1,5 +1,4 @@
-<!-- DRAFT started 2026-11-27 00:40 IST. Remove this comment and every [[FILL ...]] marker before the final commit; `git grep -n -F "[[FILL"` and `git grep -n -F "<!-- DRAFT"` from the repo root must print nothing before the repo goes public.
-TO FILL: (1) Video link. (2) The Part 1 result sentence, after the Sat 2026-11-28 18:00 IST reading, copied from loan-reality-check/README.md. (3) The expcheck block below is pasted unedited from the Track 3 session's message of 2026-11-27 (expcheck commit 70608a7); if expcheck/README.md changes, ask that session for a corrected block. (4) On the day, check every line here against both folder READMEs. No line may say expcheck checked or pre-flighted the Production experiment. -->
+<!-- DRAFT: only the video link (line 6) is still to fill. Remove this comment and that marker before the final commit; `git grep -n -F "[[FILL"` and `git grep -n -F "<!-- DRAFT"` from the repo root must print nothing before the repo goes public. The expcheck block below is pasted unedited from the Track 3 session's message of 2026-11-27 (expcheck commit 70608a7); if expcheck/README.md changes, ask that session for a corrected block. On the day, check every line here against both folder READMEs. No line may say expcheck checked or pre-flighted the Production experiment. -->
 
 # A live A/B test on Flagsmith Experimentation, and a tool that checks Flagsmith counts what an app sent
 
@@ -9,7 +8,7 @@ Team PernelKanick's entry for the Flagsmith Experimentation Hackathon (Toggle Wa
 
 A one-page education-loan calculator: type five numbers, see the monthly EMI and the total you repay. It carries one live A/B test on a Flagsmith flag, `loan_prefill`. The hypothesis was written into the experiment before launch: "Visitors who land with a worked example already in the inputs press Calculate more often than visitors who land on blank inputs." Live: https://loan-reality-check.onrender.com/ (opening it enrols you, anonymously, in the running experiment). The audience is friends and family reached through group chats, so the sample is small and supportive.
 
-Result, read once at Sat 2026-11-28 18:00 IST: [[FILL: one sentence copied from the folder README, with its numbers or an honest "not enough identities yet"]]. Setup steps, the full result and the limits: [loan-reality-check/README.md](loan-reality-check/README.md).
+Result, read once on Sat 2026-11-28 at 12:59 IST (planned for 18:00; moved up because no new visitor had arrived since Friday 06:23): no result. 41 identities enrolled (10 of 21 pressed Calculate on the blank page, 11 of 20 on the prefilled page), and Flagsmith shows no number until each arm has 50, so the hypothesis is neither supported nor rejected. A readable 20-point lift would need about 260 visitors; 41 came from 336 people messaged. Setup steps, the full result and the limits: [loan-reality-check/README.md](loan-reality-check/README.md).
 
 Quick run (Python 3.11). Without a Flagsmith key the app serves the blank page and sends nothing; the Flagsmith dashboard steps for a real run are in the folder README's [Run it](loan-reality-check/README.md#run-it):
 
