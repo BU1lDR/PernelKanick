@@ -245,7 +245,7 @@ result: errors 1, warnings 0, notes 1   exit 1
 
 `.github/workflows/expcheck.yml` in this repository defines the same flow: unit tests on Python 3.10 and 3.12, the self-test (`--inject all`) against the pinned server, and a non-blocking job against `latest` as a canary for upstream changes.
 
-Its first two runs on GitHub-hosted Ubuntu runners (2026-11-27 and 2026-11-28) were both green: the unit tests passed on Python 3.10 and 3.12 (644 passed, 16 live tests deselected, in the second run), and the self-test caught 10 of 10 faults against the pinned server 2.295.2 (175 to 187 s) and against `latest` (263 to 356 s). `latest` resolved to 2.295.2 both times, so the canary has not yet met newer upstream code.
+Its first four runs on GitHub-hosted Ubuntu runners (2026-11-27 and 2026-11-28) all passed the unit tests on Python 3.10 and 3.12 (644 passed, 16 live tests deselected, in the last run) and caught 10 of 10 faults against the pinned server 2.295.2 (175 to 281 s). The `latest` canary caught 10 of 10 in the first three (263 to 360 s) and went red in the fourth: one of the 400 evaluations in the F10 scenario raised `FlagsmithAPIError`, hop 4 failed with `evaluation_failed`, and the self-test reported F10 as MISSED instead of passing it. The same log shows read timeouts on event sends, which fits a busy runner. The canary job is non-blocking, so GitHub still shows that run as passed. `latest` resolved to 2.295.2 in all four runs, so the canary has not yet met newer upstream code.
 
 ## Tests
 
@@ -275,7 +275,7 @@ What the runs showed on 2.295.2. The evidence for each is in [docs/SPIKE.md](doc
 - Where it ran: the recorded outputs above come from one Windows 11 machine (Docker Desktop, Python 3.11). CI added the unit tests on Python 3.10 and 3.12 and the self-test on an Ubuntu runner with Python 3.12. `expcheck run` itself has not run on Python 3.10 or on macOS, and CI does not run the live pytest suite.
 - `run` exercises the self-hosted "Flagsmith database" warehouse only. Other warehouses and the Cloud managed warehouse are not written to; `inspect` can read an experiment on Cloud.
 - Beta: upstream changed the experimentation pipeline twice in the three weeks before this was written and releases about daily. `compose.yml` pins 2.295.2, every report prints the server version it ran against, and CI runs `latest` as a canary that may go red.
-- A slow machine can make the SDK's 3 s timeout retry a batch the server already stored. Hop 5 then reports `events_duplicated`. This happened once during development on a loaded machine; run it on an idle one.
+- A slow machine can make the SDK's 3 s timeout retry a batch the server already stored. Hop 5 then reports `events_duplicated`. This happened once during development on a loaded machine, and once a busy CI runner failed a single evaluation instead (hop 4, `evaluation_failed`; see "Use it in CI"). Run it on an idle machine.
 - `--inject all` needs the compose file (`--compose-file`, or `EXPCHECK_COMPOSE_FILE`) because fault F8 stops and restarts the task processor, and it cannot be combined with `--keep`.
 - Writes are limited to `localhost`, `127.0.0.1`, `::1` and `host.docker.internal`; another host needs `--allow-remote <host>`, and `flagsmith.com` is never written.
 - Sample size: the platform shows no interval until every arm has 50 identities and 5 conversions, so the default is 400 identities.
