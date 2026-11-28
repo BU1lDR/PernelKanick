@@ -42,7 +42,7 @@ Real outputs, the findings and the limits: [expcheck/README.md](expcheck/README.
 
 ## AI tools used
 
-Claude Code (Anthropic's coding agent) built both parts from the author's instructions, one session per folder: the Flask app in `loan-reality-check/`, the `expcheck` tool in `expcheck/`, and drafts of the READMEs. It also read Flagsmith's documentation and source code to check facts. It had no access to the Flagsmith Cloud account: the author did every dashboard step there, launched the experiment, sent the link to the group chats and read the numbers off the dashboard. The Track 01 details are in [loan-reality-check/README.md](loan-reality-check/README.md#ai-tools-used).
+Claude Code (Anthropic's coding agent) built both parts from the author's instructions, one session per folder: the Flask app in `loan-reality-check/`, the `expcheck` tool in `expcheck/`, and drafts of the READMEs. It also read Flagsmith's documentation and source code to check facts. It had no access to the Flagsmith Cloud account: the author did every dashboard step there, launched the experiment, sent the link to the group chats and read the numbers off the dashboard. For the experiment, the author chose or approved the topic, the hypothesis and the two arms, and wrote down the rule for reading the result, all before launch.
 
 ## Simulated data
 

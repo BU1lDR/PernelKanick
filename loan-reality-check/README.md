@@ -207,10 +207,11 @@ Everything in this section is SIMULATED traffic in the Development environment, 
 
 ## Visitors and reach
 
-- Messaged: 336 members of three group chats (69 + 232 + 35) on 2026-11-26: the 69-member group by 13:10 IST, the other two by 14:11 IST (exact send times were not recorded). Each group is counted as its member count; overlap between the groups and how many opened the link are unknown. Nothing was sent after 14:41, and the author reports (asked on 2026-11-28) that no later message was sent and the link was not opened from any of their devices after that time.
+- Messaged: 336 members of three group chats (69 + 232 + 35) on 2026-11-26: the 69-member group by 13:10 IST, the other two by 14:11 IST (exact send times were not recorded). Each group is counted as its member count; overlap between the groups and how many opened the link are unknown. Nothing was sent after 14:41. Asked at about 13:00 IST on 2026-11-28, the author reported that no later message was sent and that the link had not been opened from any of their devices since 14:41 on the 26th.
 - Enrolled in Production at the Saturday read (2026-11-28 12:59 IST): 41 identities. Three are the author's known test identities and a fourth (below) may be one, so 37 or 38 real visitors: 11.0% to 11.3% of the members messaged (12.2% counting every identity). The first group gave 13% in its first 50 minutes, the two later groups about 7% at the 14:41 check.
 - Most arrivals fell between 13:08 and 14:56 IST. After that came single visitors at 15:27, 17:23, 21:06 and 21:07, and on Friday one more at 06:23 (control). Nobody new arrived between 06:24 and 23:26 IST on Friday. On Saturday, searching the Render log for `new_visitor` over its shortest window (the last 24 hours, which reaches back to about 13:00 IST on Friday) found no matching line up to the 12:59 IST read.
 - The dashboard's per-arm exposure counts equalled the `new_visitor` counts in the Render logs at three checks (7/5 at 13:56, 16/14 at 14:41, 17/19 at 17:00 IST). Since the 19:25 read the dashboard has been one control identity above the logs (18/20 against 17/20 at 19:25, 20/20 against 19/20 at 23:03, 21/20 against 20/20 at 12:16 and again at 23:26 IST on Friday). Cause unknown; the author reports not opening the link from any device between 17:00 and 19:25 or at 21:06-21:08. The log line is printed only when a visit cookie is issued, so a returning browser that got its cookie before the launch (an old tab on one of the author's devices, for instance) is exposed without a line. The dashboard is never below the logs, so no visit that printed a line was lost. On Saturday at 12:59 IST the dashboard still showed 21 and 20. The Render log can only be filtered to the last 24 hours, which no longer reaches back to Thursday's lines, so the offset could not be counted again.
+- **Addendum, after the Saturday read (not part of the claim, per the reading rule).** At about 23:20 IST on 2026-11-28 the Render application log, searched for `new_visitor` over the last 24 hours, held one line: 19:13:39 IST, `arm=prefilled`. That is a new identity shown the example page, after the 12:59 read and not in the 41. The author did not report a visit at that time, and who it was is unknown (a late recipient, a forward, or a scanner without a bot token). The dashboard has not been refreshed since 12:59; it should read 42 when it is.
 
 ## Limitations
 
@@ -231,10 +232,6 @@ Everything in this section is SIMULATED traffic in the Development environment, 
 - `FLAGSMITH_ENVIRONMENT_KEY` is the Production client-side key, set in Render's environment. No key is in this repository.
 - Free instances sleep after 15 idle minutes, so an UptimeRobot monitor sends `HEAD /healthz` every 5 minutes. `/healthz` never calls Flagsmith, so the monitor enrols nobody.
 - Auto-deploy is off; a deploy happens only through Render's Manual Deploy button.
-
-## AI tools used
-
-Claude Code (Anthropic's coding agent) wrote this folder's code and tests (`app.py`, `test_app.py`, `rehearse.py`) and drafted this README, working from the author's instructions, and it read Flagsmith's documentation and source code to check facts. It had no access to the Flagsmith account: the author created the flag, metric and experiment in the dashboard, launched the experiment, sent the link to the group chats and read every number off the dashboard. The topic, the hypothesis and the two arms were chosen or approved by the author before launch, and the rule for reading the result was written down before launch.
 
 ## Licence
 
