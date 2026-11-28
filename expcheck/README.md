@@ -45,6 +45,15 @@ Each step can fail without an error on screen. The docs say so themselves ([Run 
 
 The way out is a manual 7-item checklist and "To see why an event was skipped, turn on your SDK's debug logging." So an empty dashboard reads the same whether the experiment is waiting for visitors or the pipeline is broken. `expcheck` turns that guess into a measurement: it plants known counts, reads what the platform shows, and any difference is a named failure.
 
+## Words used on this page
+
+- **Variant**: one version of the flag a visitor can get. The control is the original; the treatment is the one under test.
+- **Exposure**: the record that a visitor was shown a variant. The app's call to `get_experiment_flag` writes it.
+- **Conversion**: an event the app sends when the visitor does the thing you measure, named exactly like the metric.
+- **Hop**: one step on the way from the app to the numbers on the dashboard. There are nine, and each has its own check.
+- **Ledger**: `expcheck`'s own record of what it sent: which variant each visitor got and who converted. The expected numbers come from it, never from the platform.
+- **PASS, FAIL, SKIP**: the hop's check held; it did not hold; it was not run because a hop it depends on failed.
+
 ## Quickstart
 
 You need Docker with compose v2, git and Python 3.10 or newer:
@@ -198,7 +207,7 @@ result: FAIL (6/9 passed, 1 failed, 2 skipped)   134 s   exit 1
 `expcheck inspect` reads one experiment (GET only; it sends no traffic and changes nothing) and judges it with nine rules, R1 to R9: warehouse connected (R1), running but nobody exposed (R2), the metric's event name absent or misspelled in the warehouse (R3), exposed but zero conversions in every arm (R4), a stale or failed computation (R5), below the 50 identities and 5 conversions floor with an estimate of the time to reach it (R6), sample ratio mismatch (R7), identities that saw more than one variant (R8), an option without a key (R9).
 
 ```
-export EXPCHECK_TOKEN=...          # a user token (self-hosted) or an organisation API key (Cloud); never an argument
+read -rs EXPCHECK_TOKEN && export EXPCHECK_TOKEN   # paste a user token (self-hosted) or an organisation API key (Cloud), then Enter: nothing is echoed, and it is never an argument
 export EXPCHECK_ENVIRONMENT=...    # the environment's key, from the SDK Keys page
 expcheck inspect --server https://api.flagsmith.com
 ```
