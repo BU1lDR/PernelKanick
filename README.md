@@ -1,8 +1,6 @@
-<!-- DRAFT: only the video link (the "Video:" marker in the first paragraph) is still to fill. Remove this comment and that marker before the final commit; `git grep -n -F "[[FILL"` and `git grep -n -F "<!-- DRAFT"` from the repo root must print nothing before the repo goes public. The expcheck block below is pasted unedited from the Track 3 session's message of 2026-11-27 (expcheck commit 70608a7); if expcheck/README.md changes, ask that session for a corrected block. On the day, check every line here against both folder READMEs. No line may say expcheck checked or pre-flighted the Production experiment. -->
-
 # A live A/B test on Flagsmith Experimentation, and a tool that checks Flagsmith counts what an app sent
 
-Team PernelKanick's entry for the Flagsmith Experimentation Hackathon (Toggle Wars, 26-29 Nov 2026): one project, two parts. The experiment answers Track 01 (Test Something Real); the tool answers Track 03 (Build on Open Source Flagsmith). Video: [[FILL: link]]
+Team PernelKanick's entry for the Flagsmith Experimentation Hackathon (Toggle Wars, 26-29 Nov 2026): one project, two parts. The experiment answers Track 01 (Test Something Real); the tool answers Track 03 (Build on Open Source Flagsmith). Video: <https://www.youtube.com/watch?v=rn9Fkr-aOKA>
 
 ## loan-reality-check: does a worked example in the inputs make people press Calculate? (Track 01)
 

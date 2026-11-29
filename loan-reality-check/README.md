@@ -1,5 +1,3 @@
-<!-- DRAFT: only the video link (Licence line, last line) is still to fill. Remove this comment and that marker before the repo goes public. This file never says expcheck checked this experiment. -->
-
 # Loan Reality Check
 
 A one-page education-loan cost calculator that carries one real A/B test in Flagsmith Experimentation. Type five numbers, see the monthly EMI and the total you repay. This folder is the Track 01 (Test Something Real) part of the entry.
@@ -235,4 +233,4 @@ Everything in this section is SIMULATED traffic in the Development environment, 
 
 ## Licence
 
-MIT, see `LICENSE`. Video: [[FILL: link]].
+MIT, see `LICENSE`. Video: <https://www.youtube.com/watch?v=rn9Fkr-aOKA>.
