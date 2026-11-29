@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/BU1lDR/PernelKanick/actions/workflows/expcheck.yml/badge.svg)](https://github.com/BU1lDR/PernelKanick/actions/workflows/expcheck.yml)
 
+**Demo video** (both parts of the entry; this tool starts at [1:26](https://youtu.be/rn9Fkr-aOKA?t=86)): https://youtu.be/rn9Fkr-aOKA
+
 **Is your Flagsmith experiment empty because nobody has visited yet, or because the pipeline is broken? `expcheck` tells you which, and names the hop that broke.**
 
 A ground-truth verifier for Flagsmith Experimentation. It sends traffic whose answer it already knows through a disposable experiment on a self-hosted Flagsmith, using the real Python SDK, then compares what the platform counted with what was sent. When a number is wrong it names the hop that broke and, where the docs' troubleshooting list has an item for it, that item.
